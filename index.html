@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DataPrice Vzla - Sistema de Toma de Precios y Analytics</title>
+  <title>DataCheck.Vzla - Chequeo de Anaquel, Precios y Analytics SURA</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="./icons/icon-192.png">
@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="DataPrice">
+  <meta name="apple-mobile-web-app-title" content="DataCheck">
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // Paleta estilo CIMA: reemplaza los azules/ámbares/verdes de Tailwind en toda la app.
@@ -44,11 +44,11 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
       <div class="flex items-center space-x-3 cursor-pointer" onclick="irAInicioSesion()">
         <div class="bg-blue-600 p-2 rounded-lg text-white shadow">
-          <i class="fa-solid fa-tags text-xl"></i>
+          <i class="fa-solid fa-clipboard-check text-xl"></i>
         </div>
         <div>
-          <span class="text-xl font-black tracking-wider text-slate-900">DataPrice<span class="text-blue-600">.Vzla</span></span>
-          <span class="block text-[10px] text-gray-500 font-medium tracking-tight">Captura &amp; Business Intelligence SURA</span>
+          <span class="text-lg sm:text-xl font-black tracking-wider text-slate-900">DataCheck<span class="text-blue-600">.Vzla</span></span>
+          <span class="block text-[10px] text-gray-500 font-medium tracking-tight">Precios, Chequeo de Anaquel &amp; BI SURA</span>
         </div>
       </div>
       <div class="flex items-center space-x-2 sm:space-x-3" id="navbar-actions">
@@ -84,13 +84,13 @@
     </div>
 
     <!-- ==================== PANTALLA 0: SELECCIÓN DE MODO (solo Administrador) ==================== -->
-    <div id="screen-0" class="max-w-2xl mx-auto space-y-8 py-10 hidden">
+    <div id="screen-0" class="max-w-5xl mx-auto space-y-8 py-10 hidden">
       <div class="text-center space-y-2">
         <h2 class="text-3xl font-black text-gray-900">Selecciona tu Rol</h2>
         <p class="text-sm text-gray-500">Elige el modo de trabajo para continuar.</p>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         <button onclick="seleccionarModo('ASESOR')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
           <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-blue-600 text-3xl group-hover:scale-110 transition duration-300">
             <i class="fa-solid fa-clipboard-user"></i>
@@ -98,6 +98,16 @@
           <div>
             <h3 class="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition">Modo Asesor</h3>
             <p class="text-xs text-gray-500 mt-2">Captura de precios offline. Rutas, validaciones y subida a BD.</p>
+          </div>
+        </button>
+
+        <button onclick="seleccionarModo('ASESOR')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
+          <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-blue-600 text-3xl group-hover:scale-110 transition duration-300">
+            <i class="fa-solid fa-boxes-stacked"></i>
+          </div>
+          <div>
+            <h3 class="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition">Chequeo de Anaquel</h3>
+            <p class="text-xs text-gray-500 mt-2">Disponibilidad, unidades en anaquel y ejecución por marca. Elige el cliente y toca «Chequeo de Anaquel».</p>
           </div>
         </button>
 
@@ -169,8 +179,8 @@
               <i class="fa-solid fa-barcode"></i>
             </div>
             <div>
-              <h3 class="text-lg font-bold text-gray-900">Catálogo SURA (Inventario)</h3>
-              <p class="text-xs text-gray-500 mt-1">Sube el query de artículos (columnas: Codigo, Descripcion, Marca, CodBarraProducto, Categoria, Linea, SubLinea, Color, Estatus_Anulado). El escáner usa CodBarraProducto. Es la lista de productos de la toma de Inventario SURA, agrupada por Línea, con sus códigos de barras para el escáner. No incluye anulados, POP, material de empaque ni granel.</p>
+              <h3 class="text-lg font-bold text-gray-900">Catálogo SURA (Chequeo de Anaquel)</h3>
+              <p class="text-xs text-gray-500 mt-1">Sube el query de artículos (columnas: Codigo, Descripcion, Marca, CodBarraProducto, Categoria, Linea, SubLinea, Color, Estatus_Anulado). El escáner usa CodBarraProducto. Es la lista de productos SURA del Chequeo de Anaquel, por marca y Línea, con sus códigos de barras para el escáner. No incluye anulados, POP, material de empaque ni granel.</p>
             </div>
           </div>
           <input type="file" id="upload-catalogo" accept=".xlsx, .xls" class="hidden" onchange="cargarCatalogoSura(event)">
@@ -340,10 +350,14 @@
           </div>
         </div>
 
-        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition duration-200 flex items-center justify-center space-x-2 text-sm mt-4">
-          <span>Iniciar visita</span>
-          <i class="fa-solid fa-arrow-right text-xs"></i>
-        </button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition duration-200 flex items-center justify-center gap-2 text-sm">
+            <i class="fa-solid fa-tags text-xs"></i><span>Precios (Price check)</span>
+          </button>
+          <button type="button" onclick="iniciarChequeoAnaquel()" class="w-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold py-3.5 rounded-xl shadow-sm transition duration-200 flex items-center justify-center gap-2 text-sm">
+            <i class="fa-solid fa-boxes-stacked text-xs"></i><span>Chequeo de Anaquel</span>
+          </button>
+        </div>
       </form>
     </div>
 
@@ -361,23 +375,17 @@
           </div>
           <span class="flex-shrink-0 text-[11px] font-medium text-blue-500 bg-blue-50 px-2.5 py-1 rounded-full">En visita</span>
         </div>
-        <div>
-          <p class="px-1 pb-1.5 text-[11px] uppercase tracking-wider text-gray-500">Tipo de toma</p>
-          <div class="bg-white rounded-2xl shadow-sm p-1 flex gap-1">
-            <button type="button" id="tab-toma-precio" onclick="cambiarModoToma('PRECIO')" class="flex-1 py-2.5 rounded-xl text-sm font-medium transition">Precios</button>
-            <button type="button" id="tab-toma-inventario" onclick="cambiarModoToma('INVENTARIO')" class="flex-1 py-2.5 rounded-xl text-sm font-medium transition">Inventario SURA</button>
-          </div>
-          <p id="pc-ayuda-modo" class="px-1 pt-1.5 text-xs text-gray-500"></p>
-          <div id="pc-aviso-catalogo" class="hidden mt-2 flex items-start gap-2 bg-amber-50 border border-amber-300 text-amber-800 rounded-2xl px-3 py-2.5 text-xs">
-            <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
-            <span>El <b>Catálogo SURA</b> no está cargado en este dispositivo: se muestran los productos SURA de la maestra y el escáner no reconocerá los códigos. Pide al administrador que lo suba en Administración y vuelve a abrir la app.</span>
-          </div>
-        </div>
+        <button type="button" onclick="AnaquelModule.abrirParaClienteActual()" class="w-full bg-white rounded-2xl shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50 transition text-left">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-boxes-stacked"></i></span>
+            <span class="min-w-0"><span class="block font-medium text-gray-900 text-sm">Chequeo de Anaquel</span><span class="block text-xs text-gray-500">Disponibilidad y unidades de productos SURA</span></span>
+          </span>
+          <span class="flex items-center gap-2 flex-shrink-0"><span id="pc-anaquel-estado" class="text-xs font-medium text-amber-500">Sin empezar</span><i class="fa-solid fa-chevron-right text-gray-300 text-xs"></i></span>
+        </button>
         <div class="relative">
           <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-          <input type="text" id="pc-buscar" oninput="renderCategoriasMenu()" autocomplete="off" placeholder="Buscar producto, marca, ID o código..." class="w-full pl-10 pr-20 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
-          <button type="button" id="pc-buscar-limpiar" onclick="limpiarBusquedaPriceCheck()" class="hidden absolute right-12 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full text-gray-400 hover:bg-gray-50 hover:text-gray-700" title="Limpiar búsqueda"><i class="fa-solid fa-xmark"></i></button>
-          <button type="button" id="btn-escanear-pc" onclick="abrirEscaner()" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition" title="Escanear código de barras"><i class="fa-solid fa-barcode"></i></button>
+          <input type="text" id="pc-buscar" oninput="renderCategoriasMenu()" autocomplete="off" placeholder="Buscar producto, marca o ID..." class="w-full pl-10 pr-10 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
+          <button type="button" id="pc-buscar-limpiar" onclick="limpiarBusquedaPriceCheck()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full text-gray-400 hover:bg-gray-50 hover:text-gray-700" title="Limpiar búsqueda"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="flex items-center justify-between px-1 pt-1">
           <span id="pc-titulo-lista" class="text-[11px] uppercase tracking-wider text-gray-500">Sublíneas</span>
@@ -396,14 +404,102 @@
       <div class="px-4 sm:px-0 pt-3 space-y-2">
         <p id="subtitulo-sublinea-activa" class="px-1 text-[11px] text-gray-500"></p>
         <div class="relative">
-          <input type="text" id="search-producto-input" onkeyup="filtrarTablaProductos()" placeholder="Buscar producto o marca..." class="w-full pl-4 pr-14 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
-          <button type="button" id="btn-escanear-sub" onclick="abrirEscaner()" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition" title="Escanear código de barras"><i class="fa-solid fa-barcode"></i></button>
+          <input type="text" id="search-producto-input" onkeyup="filtrarTablaProductos()" placeholder="Buscar producto o marca..." class="w-full pl-4 pr-4 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
         </div>
         <div id="lista-productos-body" class="pt-1"></div>
       </div>
       <div class="fixed bottom-0 inset-x-0 z-30 bg-gray-50/95 backdrop-blur px-4 pt-2 pb-4">
         <div class="max-w-2xl mx-auto">
           <button id="btn-guardar-productos" onclick="guardarPreciosToma()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3.5 rounded-2xl shadow-md transition text-sm">Guardar productos</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== PANTALLA 7: CHEQUEO DE ANAQUEL ==================== -->
+    <div id="screen-7" class="-mx-4 -mt-4 sm:mx-auto sm:mt-0 sm:max-w-4xl pb-6 hidden">
+      <div class="bg-white border-b border-gray-100 sm:rounded-2xl sm:border-0 sm:shadow-sm px-3 py-2.5 flex items-center gap-3">
+        <button onclick="goToScreen(2)" class="w-10 h-10 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-900 transition" title="Ir a Precios"><i class="fa-solid fa-arrow-left"></i></button>
+        <h2 class="text-lg font-medium text-gray-900">Chequeo de Anaquel</h2>
+      </div>
+      <div class="px-4 sm:px-0 pt-4 space-y-4">
+
+        <!-- Barra offline-first y cola -->
+        <div class="bg-white rounded-2xl shadow-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="an-net-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span id="an-net-label" class="font-bold text-slate-700"></span>
+            <span id="an-cola-badge" class="font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">0 en cola</span>
+          </div>
+          <button type="button" onclick="AnaquelModule.sincronizarCola()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+            <i class="fa-solid fa-cloud-arrow-up"></i><span>Sincronizar</span>
+          </button>
+        </div>
+
+        <!-- Cliente activo -->
+        <div class="bg-white rounded-2xl shadow-sm px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h3 id="an-cliente-nombre" class="font-medium text-gray-900 leading-tight"></h3>
+            <p id="an-cliente-meta" class="text-xs text-gray-500 mt-1"></p>
+          </div>
+          <button type="button" onclick="cambiarCliente()" class="flex-shrink-0 text-xs font-medium text-blue-600 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1.5"><i class="fa-solid fa-user-pen"></i><span>Cambiar cliente</span></button>
+        </div>
+
+        <div id="an-aviso-catalogo" class="hidden flex items-start gap-2 bg-amber-50 border border-amber-300 text-amber-800 rounded-2xl px-3 py-2.5 text-xs">
+          <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+          <span>El <b>Catálogo SURA</b> no está cargado en este dispositivo: se muestran los productos SURA de la maestra y el escáner no reconocerá los códigos. Pide al administrador que lo suba en Administración y vuelve a abrir la app.</span>
+        </div>
+
+        <!-- Buscador y escáner -->
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+          <input type="text" id="an-buscar" oninput="AnaquelModule.onBuscar()" autocomplete="off" placeholder="Buscar producto o código..." class="w-full pl-10 pr-14 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
+          <button type="button" onclick="abrirEscaner()" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition" title="Escanear código de barras"><i class="fa-solid fa-barcode"></i></button>
+        </div>
+
+        <!-- Pestañas horizontales por marca -->
+        <div id="an-tabs-marcas" class="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-1"></div>
+
+        <!-- Ejecución visual por marca -->
+        <div id="an-flags-marca" class="bg-white rounded-2xl shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs font-bold text-slate-700">Ejecución visual <span id="an-marca-label" class="text-blue-600"></span></div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="an-toggle-exhibidor" onclick="AnaquelModule.toggleFlagMarca('exhibidor')" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5"><i class="fa-solid fa-layer-group"></i><span>Exhibidor presente</span></button>
+            <button type="button" id="an-toggle-precio" onclick="AnaquelModule.toggleFlagMarca('precioVisible')" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5"><i class="fa-solid fa-tag"></i><span>Precio visible</span></button>
+          </div>
+        </div>
+
+        <!-- SKU de la marca -->
+        <div id="an-lista-skus" class="space-y-3"></div>
+
+        <!-- Evidencia fotográfica (1 foto comprimida por visita) -->
+        <div class="bg-white rounded-2xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div id="an-foto-thumb" class="w-12 h-12 rounded-lg bg-gray-50 text-gray-400 flex items-center justify-center text-lg overflow-hidden border border-gray-200 flex-shrink-0"><i class="fa-solid fa-camera"></i></div>
+            <div>
+              <p class="text-xs font-bold text-slate-900">Evidencia fotográfica del anaquel (opcional)</p>
+              <p id="an-foto-label" class="text-[11px] text-gray-500">1 foto general comprimida por visita.</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="file" id="an-input-foto" accept="image/*" capture="environment" class="hidden" onchange="AnaquelModule.onFotoSeleccionada(event)">
+            <button type="button" onclick="document.getElementById('an-input-foto').click()" class="bg-gray-50 hover:bg-gray-100 text-slate-800 font-bold px-3.5 py-2 rounded-lg text-xs border border-gray-200 transition flex items-center gap-1.5"><i class="fa-solid fa-camera"></i><span>Tomar / Subir Foto</span></button>
+            <button type="button" id="an-btn-ver-foto" onclick="AnaquelModule.verFoto()" class="hidden text-blue-600 hover:bg-blue-50 font-bold px-3 py-2 rounded-lg text-xs border border-blue-200 transition">Ver</button>
+          </div>
+        </div>
+
+        <!-- Cierre (sin cronómetro ni duración) -->
+        <div class="bg-white rounded-2xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="text-xs text-gray-600 space-y-1">
+            <div class="flex items-center gap-2">
+              <span id="an-cierre-estado" class="font-black text-slate-900">Borrador local</span>
+              <span id="an-cierre-badge" class="hidden"></span>
+            </div>
+            <p id="an-cierre-meta">0 SKUs · 0 agotados · 0 unidades</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="AnaquelModule.guardarBorrador()" class="border border-gray-300 hover:bg-gray-100 text-slate-700 font-bold px-3.5 py-2.5 rounded-lg text-xs transition">Guardar borrador</button>
+            <button type="button" onclick="AnaquelModule.cerrarVisita()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-lg text-xs shadow transition flex items-center gap-1.5"><i class="fa-solid fa-circle-check"></i><span>Cerrar chequeo</span></button>
+          </div>
         </div>
       </div>
     </div>
@@ -436,6 +532,34 @@
         </div>
       </div>
 
+      <div class="bg-white rounded-2xl shadow-sm p-1 flex gap-1 sm:inline-flex">
+        <button type="button" id="tab-analytics-precios" onclick="cambiarPestanaAnalytics('PRECIOS')" class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-sm font-medium transition bg-blue-600 text-white shadow">Precios</button>
+        <button type="button" id="tab-analytics-anaquel" onclick="cambiarPestanaAnalytics('ANAQUEL')" class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-sm font-medium transition text-gray-700 hover:bg-gray-50">Anaquel &amp; Ejecución</button>
+      </div>
+
+      <!-- ANAQUEL & EJECUCIÓN -->
+      <div id="analytics-anaquel" class="space-y-6 hidden">
+        <p class="text-[11px] text-gray-500 -mt-2">Aplican los filtros de región, estado, ciudad, canal, categoría y fechas. «Disponibilidad (OSA)» cuenta como disponibles los SKU en «Hay» o «Poco».</p>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">% Disponibilidad (OSA)</p><h3 id="kpi-osa" class="text-2xl font-black text-emerald-600 mt-1">0%</h3></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-rose-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Quiebres (Agotado)</p><h3 id="kpi-oos" class="text-2xl font-black text-rose-600 mt-1">0</h3></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600"><p class="text-[10px] font-bold text-gray-400 uppercase">Prom. Unidades / SKU</p><h3 id="kpi-prom-unidades" class="text-2xl font-black text-blue-700 mt-1">0.0</h3></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-amber-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Visitas Registradas</p><h3 id="kpi-visitas" class="text-2xl font-black text-slate-900 mt-1">0</h3></div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-chart-column text-blue-600"></i><span>Disponibilidad vs Quiebres por Marca</span></h4>
+            <div class="relative h-64 w-full"><canvas id="chart-anaquel-marcas"></canvas></div>
+          </div>
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-chart-pie text-blue-600"></i><span>Causas Raíz de Quiebre / Bajo Stock</span></h4>
+            <div class="relative h-64 w-full"><canvas id="chart-anaquel-motivos"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PRECIOS -->
+      <div id="analytics-precios" class="space-y-6">
       <!-- KPIS -->
       <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Mínimo</p><h3 id="kpi-min-precio" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">$0.00</h3></div>
@@ -510,6 +634,7 @@
             </tfoot>
           </table>
         </div>
+      </div>
       </div>
     </div>
 
@@ -614,7 +739,7 @@
       });
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch((err) => {
-          console.warn('[DataPrice] No se pudo registrar el Service Worker:', err);
+          console.warn('[DataCheck] No se pudo registrar el Service Worker:', err);
         });
       });
     }

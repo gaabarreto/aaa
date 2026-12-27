@@ -1,4 +1,4 @@
-/* Service Worker de DataPrice Vzla.
+/* Service Worker de DataCheck Vzla.
    Cachea el "cascarón" de la app (HTML/JS/CSS/maestros JSON/íconos) para que
    funcione sin conexión. Las llamadas a Firebase/CDNs externos NO se tocan:
    van directo a la red, tal cual las maneja app.js.
@@ -7,7 +7,7 @@
    servidor (así, al subir cambios a Netlify, los asesores la ven al primer
    intento). Solo si no hay señal, o la red tarda más de TIEMPO_ESPERA_RED,
    usa la copia guardada. */
-const CACHE_NAME = 'dataprice-vzla-v2';
+const CACHE_NAME = 'datacheck-vzla-v3';
 const TIEMPO_ESPERA_RED = 4000;
 const ARCHIVOS_CASCARON = [
   './',

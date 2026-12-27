@@ -32,6 +32,35 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Colección "chequeosAnaquel": un documento por visita del Chequeo de Anaquel
+    // (id = clienteCodigo_fecha). Separada de "registrosPrecios" para no tocar el
+    // histórico de precios. A diferencia de los precios, una visita se puede volver
+    // a subir (update) si el asesor la corrige; nunca se borra desde el cliente.
+    // Las reglas no pueden revisar cada SKU del mapa "items" (no hay bucles), así
+    // que se valida la forma del documento; Hay/Poco/Agotado lo garantiza la app.
+    match /chequeosAnaquel/{visitKey} {
+      function chequeo() { return request.resource.data; }
+      function chequeoValido() {
+        return chequeo().keys().hasAll(['visitKey', 'clienteCodigo', 'fecha', 'estado', 'items', 'marcas'])
+          && chequeo().visitKey == visitKey
+          && chequeo().estado in ['BORRADOR', 'COMPLETADO']
+          && chequeo().items is map
+          && chequeo().marcas is map;
+      }
+      allow read: if true;
+      allow create, update: if chequeoValido();
+      allow delete: if false;
+
+      // Foto general del anaquel (JPEG comprimido en base64), una por visita.
+      match /foto/{fotoId} {
+        allow read: if true;
+        allow create, update: if fotoId == 'principal'
+                              && request.resource.data.fotoDataUrl is string
+                              && request.resource.data.fotoDataUrl.size() < 1000000;
+        allow delete: if false;
+      }
+    }
+
     // Maestros administrados desde el panel de Administrador (Clientes,
     // Vendedores, Productos y Catálogo SURA), partidos en "chunks" para no pasar
     // el límite de 1MB por documento. Sin Firebase Auth real, así que

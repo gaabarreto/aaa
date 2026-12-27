@@ -1,5 +1,5 @@
 /* =========================================================================
-   DataPrice Vzla - app.js
+   DataCheck Vzla - app.js
    Puerto modular de la maqueta original. Estructura:
      1. ESTADO GLOBAL
      2. INGESTA DE DATOS (maestros base + carga manual de Excel)
@@ -17,7 +17,7 @@ let sesionTipo = null; // ADMIN/ASESOR/ANALYTICS: tipo de sesión del login (par
 let MAESTRO_PRODUCTOS = [];
 let MAESTRO_VENDEDORES = [];
 let MAESTRO_CLIENTES = [];
-// Catálogo SURA (query de artículos): base de la toma de Inventario SURA.
+// Catálogo SURA (query de artículos): los SKU del Chequeo de Anaquel.
 let MAESTRO_CATALOGO_SURA = []; // se lee de IndexedDB al iniciar (ver window.onload)
 let registrosPreciosDB = JSON.parse(localStorage.getItem('registrosPrecios') || '[]');
 let asesorInfo = JSON.parse(localStorage.getItem('asesorInfo') || 'null') || { codigo: "", nombre: "No configurado" };
@@ -464,7 +464,7 @@ function irAInicioSesion() {
    funcionan el botón "atrás" del navegador/teléfono y los favoritos.
    Escribir el link a mano NO salta los permisos: puedeVerPantalla() decide,
    y si no corresponde se devuelve al usuario a su pantalla de inicio. */
-const RUTAS_PANTALLA = { login: "login", 0: "inicio", 1: "cliente", 2: "price-check", 4: "productos", 5: "analytics", 6: "administracion" };
+const RUTAS_PANTALLA = { login: "login", 0: "inicio", 1: "cliente", 2: "price-check", 4: "productos", 5: "analytics", 6: "administracion", 7: "anaquel" };
 const PANTALLA_POR_RUTA = Object.fromEntries(Object.entries(RUTAS_PANTALLA).map(([id, ruta]) => [ruta, id === "login" ? "login" : Number(id)]));
 let destinoTrasLogin = null; // pantalla pedida por link antes de iniciar sesión
 
@@ -486,6 +486,7 @@ function puedeVerPantalla(screenId) {
     // Pantallas de captura: además requieren haber elegido cliente/sublínea.
     case 2: return capturaPermitida && !!clienteActual.cod;
     case 4: return capturaPermitida && !!clienteActual.cod && !!categoriaSeleccionada && !!sublineaSeleccionada;
+    case 7: return capturaPermitida && !!clienteActual.cod && !!AnaquelModule.visitaActual;
     default: return false;
   }
 }
@@ -513,7 +514,7 @@ function navegarDesdeHash() {
   goToScreen(inicio, { reemplazar: true });
   // Pantallas de captura sin cliente elegido (ej. atrás/adelante tras cambiar de cliente) no son
   // un acceso indebido: solo se vuelve al inicio sin aviso.
-  const rolNoPermitido = [0, 5, 6].includes(pedida) || (sesionTipo === 'ANALYTICS' && [1, 2, 4].includes(pedida));
+  const rolNoPermitido = [0, 5, 6].includes(pedida) || (sesionTipo === 'ANALYTICS' && [1, 2, 4, 7].includes(pedida));
   if (rolNoPermitido) mostrarAlerta("No tienes acceso a esa sección. Te llevamos a tu pantalla de inicio.", "advertencia", "Acceso no permitido");
 }
 
@@ -535,7 +536,7 @@ function goToScreen(screenId, opciones = {}) {
   document.getElementById("modal-imagen-ampliada").classList.add("hidden");
   document.getElementById("toast").classList.add("hidden");
   if (escanerActivo || !document.getElementById("modal-escaner").classList.contains("hidden")) cerrarEscaner();
-  ["login", 0, 1, 2, 4, 5, 6].forEach(id => document.getElementById(`screen-${id}`).classList.add("hidden"));
+  ["login", 0, 1, 2, 4, 5, 6, 7].forEach(id => document.getElementById(`screen-${id}`).classList.add("hidden"));
   document.getElementById(`screen-${screenId}`).classList.remove("hidden");
   window.scrollTo({ top: 0, behavior: 'smooth' });
   document.getElementById("btn-cerrar-sesion").classList.toggle("hidden", screenId === "login");
@@ -543,11 +544,15 @@ function goToScreen(screenId, opciones = {}) {
   if (screenId === 5) {
     document.getElementById("panel-cobertura-asesor").classList.toggle("hidden", sesionTipo !== 'ADMIN');
     actualizarVisualizadorAnalytics();
+    renderAnaliticaAnaquel();
     // Admin y BI ven los datos combinados de todos los asesores (nube en vivo).
-    if (sesionTipo === 'ADMIN' || sesionTipo === 'ANALYTICS') suscribirseAnalyticsEnVivo();
+    if (sesionTipo === 'ADMIN' || sesionTipo === 'ANALYTICS') { suscribirseAnalyticsEnVivo(); suscribirseChequeosEnVivo(); }
   } else {
     desuscribirseAnalyticsEnVivo();
+    desuscribirseChequeosEnVivo();
   }
+
+  if (screenId === 2) AnaquelModule.pintarAccesoDesdePriceCheck(); // al volver del chequeo, su estado al día
 
   if (screenId === 6) {
     poblarSelectorImagenProductos();
@@ -623,14 +628,15 @@ function seleccionarCliente(cliente) {
   document.getElementById("dropdown-clientes").classList.add("hidden");
 }
 
-async function iniciarCaptura() {
+// Lee el cliente elegido en la pantalla 1. Devuelve false si no se eligió ninguno.
+async function leerClienteDelFormulario() {
   const codCliente = document.getElementById("cod-cliente").value.trim();
   // El código solo se llena al elegir un cliente del dropdown (seleccionarCliente).
   // Si está vacío, no se seleccionó ninguno: no se puede continuar.
   if (!codCliente) {
     await mostrarAlerta("Debes buscar y seleccionar un cliente de la lista antes de continuar.", "advertencia");
     document.getElementById("input-search-cliente").focus();
-    return;
+    return false;
   }
   clienteActual = {
     cod: codCliente,
@@ -641,10 +647,21 @@ async function iniciarCaptura() {
     ciudad: document.getElementById("select-ciudad").value || "",
     fecha: document.getElementById("fecha-captura").value || new Date().toISOString().split('T')[0],
   };
-  modoToma = "PRECIO";
+  return true;
+}
+
+async function iniciarCaptura() {
+  if (!(await leerClienteDelFormulario())) return;
   document.getElementById("pc-buscar").value = "";
   renderCategoriasMenu();
   goToScreen(2);
+}
+
+async function iniciarChequeoAnaquel() {
+  if (!(await leerClienteDelFormulario())) return;
+  document.getElementById("pc-buscar").value = "";
+  renderCategoriasMenu(); // deja listo Price check por si el asesor pasa a precios después
+  AnaquelModule.abrirParaClienteActual();
 }
 
 // "Cambiar Cliente": vuelve a la pantalla 1 con el buscador y los campos
@@ -748,45 +765,13 @@ function nombreLegible(texto) {
    "Hoy" (ya se tomó en esta visita), "Hace N días" o "Nunca". */
 let priceCheckRefs = []; // índice -> {cat, sub}; evita meter nombres en los onclick
 
-/* Dos tomas separadas dentro de la misma visita:
-   - "PRECIO": todos los productos, solo precio (sin precio = no está).
-   - "INVENTARIO": solo productos SURA, Está / No está + cantidad contada.
-   Se guardan como registros distintos (campo "toma"), así una no pisa a la otra. */
-let modoToma = "PRECIO";
+// Registros de la antigua pestaña "Inventario SURA" (reemplazada por el Chequeo de
+// Anaquel): se siguen guardando en el histórico y saliendo en el Excel.
 const esRegistroInventario = (r) => r.toma === "INVENTARIO";
-
-// Inventario SURA usa el Catálogo SURA (query de artículos) cuando está cargado;
-// si todavía no se subió, usa los productos SURA de la maestra.
-const usaCatalogoSura = () => modoToma === "INVENTARIO" && MAESTRO_CATALOGO_SURA.length > 0;
-
-function productosDelModo(cat, sub) {
-  if (usaCatalogoSura()) {
-    return MAESTRO_CATALOGO_SURA.filter(p => p.categoria === cat && p.sublinea === sub)
-      .sort((a, b) => a.marca.localeCompare(b.marca, "es") || a.producto.localeCompare(b.producto, "es"));
-  }
-  const lista = productosParaToma(cat, sub);
-  return modoToma === "INVENTARIO" ? lista.filter(p => p.tipo === "SURA") : lista;
-}
-
-// [{ cat, subs: [...] }] de la toma activa, en el orden en que se muestran.
-function gruposDelModo() {
-  if (!usaCatalogoSura()) return categoriasParaToma().map(cat => ({ cat, subs: sublineasParaToma(cat) }));
-  // Mismo orden de categorías que la maestra (comparando sin tildes); las demás, al final.
-  const ordenMaestra = obtenerCategoriasOrdenadas().map(normTxt);
-  const posicion = (c) => { const i = ordenMaestra.indexOf(normTxt(c)); return i === -1 ? 999 : i; };
-  const cats = [...new Set(MAESTRO_CATALOGO_SURA.map(p => p.categoria))].sort((a, b) => posicion(a) - posicion(b) || a.localeCompare(b, "es"));
-  return cats.map(cat => ({ cat, subs: [...new Set(MAESTRO_CATALOGO_SURA.filter(p => p.categoria === cat).map(p => p.sublinea))].sort((a, b) => a.localeCompare(b, "es")) }));
-}
-
-function cambiarModoToma(modo) {
-  modoToma = modo;
-  document.getElementById("toast").classList.add("hidden");
-  renderCategoriasMenu();
-}
 
 function estadoSublineaParaCliente(cat, sub) {
   const fechas = registrosPreciosDB
-    .filter(r => r.codCliente === clienteActual.cod && esRegistroInventario(r) === (modoToma === "INVENTARIO")
+    .filter(r => r.codCliente === clienteActual.cod && !esRegistroInventario(r)
       && normTxt(r.categoria) === normTxt(cat) && normTxt(r.sublinea) === normTxt(sub))
     .map(r => r.fecha).filter(Boolean).sort();
   if (!fechas.length) return { clave: "NUNCA", texto: "Nunca", clase: "text-amber-500" };
@@ -797,32 +782,20 @@ function estadoSublineaParaCliente(cat, sub) {
   return { clave: "ANTES", texto, clase: "text-slate-500" };
 }
 
+// [{ cat, subs: [...] }] de la toma de precios, en el orden en que se muestran.
+const gruposDePrecios = () => categoriasParaToma().map(cat => ({ cat, subs: sublineasParaToma(cat) }));
+
 function renderCategoriasMenu() {
   document.getElementById("pc-cliente-nombre").textContent = clienteActual.nombre;
   document.getElementById("pc-cliente-info").textContent = `${clienteActual.cod} · ${clienteActual.ciudad || clienteActual.region} · ${clienteActual.canal}`;
-  ["PRECIO", "INVENTARIO"].forEach(m => {
-    const tab = document.getElementById(`tab-toma-${m.toLowerCase()}`);
-    tab.className = `flex-1 py-2.5 rounded-xl text-sm font-medium transition ${modoToma === m ? "bg-blue-600 text-white shadow" : "text-gray-700 hover:bg-gray-50"}`;
-  });
-  const inventario = modoToma === "INVENTARIO";
-  document.getElementById("btn-escanear-pc").classList.toggle("hidden", !inventario);
-  document.getElementById("pc-buscar").classList.toggle("pr-20", inventario);
-  document.getElementById("pc-buscar").classList.toggle("pr-10", !inventario);
-  document.getElementById("pc-buscar-limpiar").classList.toggle("right-12", inventario);
-  document.getElementById("pc-buscar-limpiar").classList.toggle("right-2", !inventario);
-  document.getElementById("pc-buscar").placeholder = inventario ? "Buscar producto, marca, código SURA o de barras..." : "Buscar producto, marca o ID...";
-  document.getElementById("pc-ayuda-modo").textContent = modoToma === "INVENTARIO"
-    ? "Solo productos SURA: escribe las unidades contadas (se marca «Está» sola) o toca «No está»."
-    : "Registra el precio de cada producto. Sin precio, el producto queda como «No está».";
-  // Sin catálogo en este dispositivo el inventario usa la maestra (sin códigos de barras): se avisa.
-  document.getElementById("pc-aviso-catalogo").classList.toggle("hidden", !(inventario && !MAESTRO_CATALOGO_SURA.length));
+  AnaquelModule.pintarAccesoDesdePriceCheck();
   const container = document.getElementById("container-categorias");
   priceCheckRefs = [];
   let total = 0, hechas = 0;
   let html = "";
-  gruposDelModo().forEach(({ cat, subs }) => {
-    const filas = subs.map(sub => ({ sub, productos: productosDelModo(cat, sub).length }))
-      .filter(f => f.productos > 0) // en Inventario SURA se ocultan las sublíneas sin productos SURA
+  gruposDePrecios().forEach(({ cat, subs }) => {
+    const filas = subs.map(sub => ({ sub, productos: productosParaToma(cat, sub).length }))
+      .filter(f => f.productos > 0)
       .map(f => {
         const estado = estadoSublineaParaCliente(cat, f.sub);
         total++; if (estado.clave === "HOY") hechas++;
@@ -838,12 +811,12 @@ function renderCategoriasMenu() {
         const i = priceCheckRefs.push({ cat, sub }) - 1;
         const hoy = estado.clave === "HOY";
         return `<button type="button" onclick="abrirSublineaPriceCheck(${i})" class="w-full text-left flex items-center justify-between gap-3 px-4 py-3.5 transition ${hoy ? "bg-emerald-50 ring-2 ring-inset ring-emerald-600 rounded-2xl" : "hover:bg-gray-50"}">
-          <span class="min-w-0"><span class="block font-medium text-[15px] text-gray-900">${escHtml(nombreLegible(sub))}</span><span class="block text-xs text-gray-500 mt-0.5">${productos} producto${productos === 1 ? "" : "s"}${modoToma === "INVENTARIO" ? " SURA" : ""}</span></span>
+          <span class="min-w-0"><span class="block font-medium text-[15px] text-gray-900">${escHtml(nombreLegible(sub))}</span><span class="block text-xs text-gray-500 mt-0.5">${productos} producto${productos === 1 ? "" : "s"}</span></span>
           <span class="flex items-center gap-1.5 flex-shrink-0 text-xs font-medium ${estado.clase}">${hoy ? '<i class="fa-solid fa-circle-check"></i>' : ""}${estado.texto}</span>
         </button>`;
       }).join("") + `</div></div>`;
   });
-  container.innerHTML = html || `<div class="bg-white rounded-2xl shadow-sm py-8 text-center text-xs text-gray-400 italic">${modoToma === "INVENTARIO" ? "No hay productos SURA activos para el inventario." : "No hay sublíneas activas para la toma."}</div>`;
+  container.innerHTML = html || `<div class="bg-white rounded-2xl shadow-sm py-8 text-center text-xs text-gray-400 italic">No hay sublíneas activas para la toma.</div>`;
   document.getElementById("pc-te-tocan").textContent = `Te tocan ${total - hechas} de ${total}`;
 
   const busqueda = document.getElementById("pc-buscar").value.trim();
@@ -852,24 +825,23 @@ function renderCategoriasMenu() {
   if (busqueda) renderBusquedaPriceCheck(busqueda);
 }
 
-/* Buscador de Price check: encuentra productos de la toma actual y muestra en
-   qué sublínea están; tocar uno abre la sublínea completa y lo resalta. */
+/* Buscador de Price check: encuentra productos y muestra en qué sublínea están;
+   tocar uno abre la sublínea completa y lo resalta. */
 const MAX_RESULTADOS_BUSQUEDA = 40;
 
 function renderBusquedaPriceCheck(busqueda) {
   const q = normTxt(busqueda);
   const resultados = [];
-  gruposDelModo().forEach(({ cat, subs }) => subs.forEach(sub => {
-    productosDelModo(cat, sub).forEach(p => {
-      const coincide = normTxt(p.producto).includes(q) || normTxt(p.marca).includes(q) || normTxt(p.size).includes(q) || (p.id && String(p.id) === busqueda)
-        || (claveBarras(busqueda).length >= 6 && p.barrasUnidad && claveBarras(p.barrasUnidad) === claveBarras(busqueda));
+  gruposDePrecios().forEach(({ cat, subs }) => subs.forEach(sub => {
+    productosParaToma(cat, sub).forEach(p => {
+      const coincide = normTxt(p.producto).includes(q) || normTxt(p.marca).includes(q) || normTxt(p.size).includes(q) || (p.id && String(p.id) === busqueda);
       if (coincide) resultados.push({ cat, sub, p });
     });
   }));
   const container = document.getElementById("container-categorias");
   document.getElementById("pc-te-tocan").textContent = `${resultados.length} producto${resultados.length === 1 ? "" : "s"}`;
   if (!resultados.length) {
-    container.innerHTML = `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">No se encontró «${escHtml(busqueda)}»${modoToma === "INVENTARIO" ? " entre los productos SURA" : ""}.</div>`;
+    container.innerHTML = `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">No se encontró «${escHtml(busqueda)}».</div>`;
     return;
   }
   container.innerHTML = `<div class="bg-white rounded-2xl shadow-sm divide-y divide-gray-100 overflow-hidden">` +
@@ -879,7 +851,7 @@ function renderBusquedaPriceCheck(busqueda) {
       return `<button type="button" onclick="abrirSublineaPriceCheck(${i})" class="w-full text-left flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 transition">
         <span class="min-w-0">
           <span class="block text-sm font-medium text-gray-900">${escHtml(nombreLegible(tituloProducto(p)))}</span>
-          <span class="block text-xs text-gray-500 mt-0.5"><i class="fa-regular fa-folder text-[10px] mr-1"></i>${escHtml(nombreLegible(sub))} · ${(n => `${n} producto${n === 1 ? "" : "s"}`)(productosDelModo(cat, sub).length)}</span>
+          <span class="block text-xs text-gray-500 mt-0.5"><i class="fa-regular fa-folder text-[10px] mr-1"></i>${escHtml(nombreLegible(sub))} · ${(n => `${n} producto${n === 1 ? "" : "s"}`)(productosParaToma(cat, sub).length)}</span>
         </span>
         <span class="flex items-center gap-1.5 flex-shrink-0 text-xs font-medium ${estado.clase}">${estado.clave === "HOY" ? '<i class="fa-solid fa-circle-check"></i>' : ""}${estado.texto}</span>
       </button>`;
@@ -910,8 +882,7 @@ function resaltarProductoEnSublinea(nombre) {
   return fila;
 }
 
-// En el catálogo la descripción trae el "1X12" del bulto: se quita del título y se
-// muestra aparte como "Bulto x12".
+// En el catálogo la descripción trae el "1X12" del bulto: se quita del título.
 const tituloProducto = (p) => (p.codigo ? p.producto.replace(PATRON_BULTO, "").replace(/\s+/g, " ").trim() : p.producto);
 
 function htmlImagenYNombre(prod, slug) {
@@ -921,63 +892,35 @@ function htmlImagenYNombre(prod, slug) {
         <div id="img-prod-${slug}-placeholder" class="w-14 h-14 rounded-2xl bg-white shadow-sm flex items-center justify-center text-gray-300 flex-shrink-0"><i class="fa-solid fa-image"></i></div>
         <div class="min-w-0 flex-1">
           <p class="font-medium text-gray-900 text-sm leading-snug">${escHtml(nombreLegible(tituloProducto(prod)))}</p>
-          <p class="text-xs text-gray-500 mt-1 flex items-center gap-1 flex-wrap">${isSura ? '<span class="text-[10px] font-bold text-blue-600 bg-blue-50 rounded px-1.5 py-0.5 mr-0.5">SURA</span>' : ""}<span>${escHtml(nombreLegible(prod.marca))}</span><span>·</span><span>${escHtml(nombreLegible(prod.size) || "-")}</span>${prod.unidadesPorBulto ? `<span>·</span><span>Bulto x${prod.unidadesPorBulto}</span>` : ""}</p>
+          <p class="text-xs text-gray-500 mt-1 flex items-center gap-1 flex-wrap">${isSura ? '<span class="text-[10px] font-bold text-blue-600 bg-blue-50 rounded px-1.5 py-0.5 mr-0.5">SURA</span>' : ""}<span>${escHtml(nombreLegible(prod.marca))}</span><span>·</span><span>${escHtml(nombreLegible(prod.size) || "-")}</span></p>
         </div>`;
 }
 
-const datosProducto = (prod) => `data-producto="${escHtml(prod.producto)}" data-marca="${escHtml(prod.marca)}" data-tipo="${escHtml(prod.tipo)}" data-size="${escHtml(prod.size || '')}" data-codigo="${escHtml(prod.codigo || '')}" data-upb="${prod.unidadesPorBulto || 0}"`;
+const datosProducto = (prod) => `data-producto="${escHtml(prod.producto)}" data-marca="${escHtml(prod.marca)}" data-tipo="${escHtml(prod.tipo)}" data-size="${escHtml(prod.size || '')}"`;
 
 function seleccionarSublinea(sub) {
   sublineaSeleccionada = sub;
-  const inventario = modoToma === "INVENTARIO";
   document.getElementById("titulo-sublinea-activa").textContent = nombreLegible(sublineaSeleccionada);
-  document.getElementById("subtitulo-sublinea-activa").textContent = inventario
-    ? `${clienteActual.nombre} · inventario en anaquel de productos SURA`
-    : `${clienteActual.nombre} · precios en dólares`;
+  document.getElementById("subtitulo-sublinea-activa").textContent = `${clienteActual.nombre} · precios en dólares`;
   document.getElementById("search-producto-input").value = "";
-  document.getElementById("btn-escanear-sub").classList.toggle("hidden", !inventario);
-  const productos = productosDelModo(categoriaSeleccionada, sublineaSeleccionada);
+  const productos = productosParaToma(categoriaSeleccionada, sublineaSeleccionada);
   document.getElementById("btn-guardar-productos").textContent = `Guardar ${productos.length} producto${productos.length === 1 ? "" : "s"}`;
   const tbody = document.getElementById("lista-productos-body");
   tbody.innerHTML = "";
   productos.forEach(prod => {
-    const existente = registrosPreciosDB.find(r => r.codCliente === clienteActual.cod && r.producto === prod.producto && r.fecha === clienteActual.fecha && esRegistroInventario(r) === inventario);
+    const existente = registrosPreciosDB.find(r => r.codCliente === clienteActual.cod && r.producto === prod.producto && r.fecha === clienteActual.fecha && !esRegistroInventario(r));
     const slug = slugProducto(prod.producto);
     const row = document.createElement("div");
     row.className = "item-producto-row px-1 py-3 rounded-2xl transition";
     row.setAttribute("data-search", `${prod.producto} ${prod.marca}`.toLowerCase());
-
-    if (!inventario) {
-      const valPrecio = existente && existente.precio > 0 ? existente.precio.toFixed(2) : "";
-      row.innerHTML = `
+    const valPrecio = existente && existente.precio > 0 ? existente.precio.toFixed(2) : "";
+    row.innerHTML = `
       <div class="flex items-center gap-3">${htmlImagenYNombre(prod, slug)}
         <div class="relative w-28 flex-shrink-0">
           <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-500 text-sm">$</span>
           <input type="text" inputmode="numeric" autocomplete="off" value="${valPrecio}" ${datosProducto(prod)} onkeydown="manejarTeclaPrecioATM(event)" onpaste="manejarPegadoPrecioATM(event)" class="input-precio-prod w-full bg-white rounded-2xl shadow-sm border border-transparent pl-7 pr-3.5 py-3 text-right font-medium text-gray-900 text-base focus:border-blue-500 outline-none transition">
         </div>
       </div>`;
-    } else {
-      const presencia = existente && presenciaDeRegistro(existente) === "NO" ? "NO" : ""; // "Está" lo pone la cantidad
-      const valCantidad = existente && existente.cantidad > 0 ? existente.cantidad : "";
-      row.setAttribute("data-presencia", presencia);
-      row.setAttribute("data-unidad", existente && existente.unidadMedida ? existente.unidadMedida : ultimaUnidadInventario);
-      row.innerHTML = `
-      <div class="flex items-center gap-3">${htmlImagenYNombre(prod, slug)}
-        <div class="relative w-28 flex-shrink-0">
-          <input type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${valCantidad}" ${datosProducto(prod)} oninput="onCantidadInventario(this)" class="input-cantidad-inv w-full bg-white rounded-2xl shadow-sm border border-transparent pl-3.5 pr-11 py-3 text-right font-medium text-gray-900 text-base focus:border-blue-500 outline-none transition placeholder:text-gray-300">
-          <span class="etiqueta-unidad pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-500 text-xs">und</span>
-        </div>
-      </div>
-      <div class="flex items-center justify-end gap-2 mt-2 flex-wrap">
-        <div class="mr-auto bg-white rounded-full shadow-sm p-0.5 flex text-xs">
-          <button type="button" onclick="cambiarUnidadInventario(this, 'UNIDADES')" class="btn-unidad-und px-3 py-1 rounded-full transition">Unidades</button>
-          <button type="button" onclick="cambiarUnidadInventario(this, 'BULTOS')" class="btn-unidad-bulto px-3 py-1 rounded-full transition">Bultos</button>
-        </div>
-        <button type="button" onclick="marcarPresenciaInventario(this, 'SI')" class="btn-esta text-xs px-3 py-1 rounded-full border transition"><i class="fa-solid fa-check"></i> Está</button>
-        <button type="button" onclick="marcarPresenciaInventario(this, 'NO')" class="btn-no-esta text-xs px-3 py-1 rounded-full border transition">No está</button>
-      </div>`;
-      pintarPresenciaInventario(row);
-    }
     tbody.appendChild(row);
     cargarImagenProductoEnFila(slug);
   });
@@ -1029,13 +972,11 @@ function manejarTeclaPrecioATM(event) {
 
   if (tecla === "Backspace" || tecla === "Delete") {
     input.value = formatearCentavos(Math.floor(obtenerCentavosDeInput(input) / 10));
-    return;
-  }
-
-  if (/^[0-9]$/.test(tecla)) {
+  } else if (/^[0-9]$/.test(tecla)) {
     input.value = formatearCentavos(limitarCentavos(obtenerCentavosDeInput(input) * 10 + Number(tecla)));
   }
   // cualquier otra tecla (letras, símbolos) queda ignorada por el preventDefault de arriba
+  input.dispatchEvent(new Event("input", { bubbles: true })); // avisa a quien escuche (Chequeo de Anaquel)
 }
 
 function manejarPegadoPrecioATM(event) {
@@ -1046,6 +987,7 @@ function manejarPegadoPrecioATM(event) {
   let centavos = obtenerCentavosDeInput(event.target);
   for (const digito of soloDigitos) centavos = limitarCentavos(centavos * 10 + Number(digito));
   event.target.value = formatearCentavos(centavos);
+  event.target.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function presenciaDeRegistro(r) {
@@ -1059,62 +1001,11 @@ function precioDeInput(input) {
   return !isNaN(leido) && leido > 0 ? leido : 0;
 }
 
-/* ----------------------- Inventario SURA: Está / No está + cantidad -----------------------
-   "Está" sale de la cantidad: solo se marca con una cantidad mayor a 0 (escribirla lo
-   marca solo; si vuelve a 0, se desmarca). "No está" borra la cantidad. */
-const cantidadDeFila = (row) => parseInt(row.querySelector(".input-cantidad-inv").value, 10) || 0;
-
-function pintarPresenciaInventario(row) {
-  const cantidad = cantidadDeFila(row);
-  if (cantidad > 0) row.setAttribute("data-presencia", "SI");
-  else if (row.getAttribute("data-presencia") === "SI") row.setAttribute("data-presencia", "");
-  const presencia = row.getAttribute("data-presencia") || "";
-  const esta = row.querySelector(".btn-esta");
-  esta.className = `btn-esta text-xs px-3 py-1 rounded-full border transition ${presencia === "SI" ? "bg-emerald-50 text-emerald-700 border-emerald-400 font-medium" : "bg-white/60 text-gray-400 border-transparent"}`;
-  esta.title = cantidad > 0 ? "" : "Escribe primero la cantidad contada";
-  const unidad = row.getAttribute("data-unidad") || "UNIDADES";
-  row.querySelector(".btn-unidad-und").className = `btn-unidad-und px-3 py-1 rounded-full transition ${unidad === "UNIDADES" ? "bg-blue-600 text-white font-medium" : "text-gray-600"}`;
-  row.querySelector(".btn-unidad-bulto").className = `btn-unidad-bulto px-3 py-1 rounded-full transition ${unidad === "BULTOS" ? "bg-blue-600 text-white font-medium" : "text-gray-600"}`;
-  row.querySelector(".etiqueta-unidad").textContent = unidad === "BULTOS" ? "bultos" : "und";
-  row.querySelector(".input-cantidad-inv").classList.toggle("pr-14", unidad === "BULTOS");
-  row.querySelector(".input-cantidad-inv").classList.toggle("pr-11", unidad !== "BULTOS");
-  row.querySelector(".btn-no-esta").className = `btn-no-esta text-xs px-3 py-1 rounded-full border transition ${presencia === "NO" ? "bg-amber-50 text-amber-600 border-amber-300 font-medium" : "bg-white text-gray-700 border-transparent shadow-sm"}`;
-}
-
-// Unidades | Bultos: en qué se contó la cantidad. Las filas nuevas arrancan con la
-// última unidad elegida, para no tener que cambiarla producto por producto.
-let ultimaUnidadInventario = "UNIDADES";
-function cambiarUnidadInventario(boton, unidad) {
-  const row = boton.closest(".item-producto-row");
-  row.setAttribute("data-unidad", unidad);
-  ultimaUnidadInventario = unidad;
-  pintarPresenciaInventario(row);
-}
-
-function onCantidadInventario(input) {
-  input.value = input.value.replace(/[^0-9]/g, "").slice(0, 4);
-  pintarPresenciaInventario(input.closest(".item-producto-row"));
-}
-
-function marcarPresenciaInventario(boton, presencia) {
-  const row = boton.closest(".item-producto-row");
-  const input = row.querySelector(".input-cantidad-inv");
-  if (presencia === "SI") {
-    // "Está" no se marca a mano: depende de la cantidad. Sin cantidad, lleva al campo.
-    if (cantidadDeFila(row) === 0) { input.focus(); input.select(); }
-    return;
-  }
-  const nueva = row.getAttribute("data-presencia") === "NO" ? "" : "NO"; // tocar de nuevo desmarca
-  row.setAttribute("data-presencia", nueva);
-  if (nueva === "NO") input.value = "";
-  pintarPresenciaInventario(row);
-}
-
 /* ----------------------- Escáner de código de barras -----------------------
-   Solo en la toma de Inventario SURA. Usa el lector nativo del navegador
+   Solo en el Chequeo de Anaquel. Usa el lector nativo del navegador
    (BarcodeDetector, Chrome en Android) y, si no existe (iPhone), carga la librería
    ZXing la primera vez que se abre el escáner. Al leer un código (CodBarraProducto
-   del catálogo) abre la línea del producto, lo resalta y deja el cursor en la cantidad. */
+   del catálogo) abre la marca del producto en el chequeo y lo resalta. */
 const URL_LECTOR_ZXING = "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js";
 let escanerActivo = false;
 let escanerStream = null;
@@ -1211,9 +1102,7 @@ function cerrarEscaner() {
   document.getElementById("modal-escaner").classList.add("hidden");
 }
 
-const hayDatosSinGuardar = () => [...document.querySelectorAll("#lista-productos-body input")].some(i => i.value.trim());
-
-async function procesarCodigoEscaneado(codigoLeido) {
+function procesarCodigoEscaneado(codigoLeido) {
   const codigo = (codigoLeido || "").toString().trim();
   if (!codigo) return;
   // La cámara lee el mismo código muchas veces por segundo: se ignora la repetición.
@@ -1221,42 +1110,7 @@ async function procesarCodigoEscaneado(codigoLeido) {
   if (codigo === escanerUltimoCodigo.codigo && ahora - escanerUltimoCodigo.hora < 2500) return;
   escanerUltimoCodigo = { codigo, hora: ahora };
   if (navigator.vibrate) navigator.vibrate(60);
-
-  if (modoToma !== "INVENTARIO") { cerrarEscaner(); return; } // el escáner es solo para Inventario SURA
-
-  const encontrado = buscarProductoPorCodigo(codigo, usaCatalogoSura() ? MAESTRO_CATALOGO_SURA : MAESTRO_PRODUCTOS);
-  if (!encontrado) {
-    const enMaestra = usaCatalogoSura() && buscarProductoPorCodigo(codigo);
-    if (enMaestra && enMaestra.p.tipo !== "SURA") estadoEscaner(`«${nombreLegible(enMaestra.p.producto)}» es de la competencia: no se cuenta en Inventario SURA.`, "error");
-    else if (!usaCatalogoSura()) estadoEscaner("El Catálogo SURA no está cargado en este dispositivo, por eso no se reconocen los códigos. Pide al administrador que suba el query de artículos.", "error");
-    else estadoEscaner(`El código ${codigo} no está en el Catálogo SURA.`, "error");
-    return;
-  }
-  const { p } = encontrado;
-  if (p.tipo !== "SURA") {
-    estadoEscaner(`«${nombreLegible(p.producto)}» es de la competencia: no se cuenta en Inventario SURA.`, "error");
-    return;
-  }
-  if (!productosDelModo(p.categoria, p.sublinea).some(x => x.producto === p.producto)) {
-    estadoEscaner(`«${nombreLegible(p.producto)}» está inactivo para la toma.`, "error");
-    return;
-  }
-
-  const pantallaSublinea = !document.getElementById("screen-4").classList.contains("hidden");
-  const mismaSublinea = pantallaSublinea && categoriaSeleccionada === p.categoria && sublineaSeleccionada === p.sublinea;
-  cerrarEscaner();
-  if (!mismaSublinea) {
-    if (pantallaSublinea && hayDatosSinGuardar()) {
-      const seguir = await mostrarConfirmacion(`Tienes datos sin guardar en «${nombreLegible(sublineaSeleccionada)}». ¿Ir a «${nombreLegible(p.sublinea)}» sin guardarlos?`, { titulo: "Datos sin guardar", textoConfirmar: "Sí, ir" });
-      if (!seguir) return;
-    }
-    categoriaSeleccionada = p.categoria;
-    seleccionarSublinea(p.sublinea);
-  }
-  const fila = resaltarProductoEnSublinea(p.producto);
-  if (!fila) return;
-  fila.querySelector(".input-cantidad-inv").focus();
-  mostrarToast(`Escaneado: ${nombreLegible(tituloProducto(p))}`, `Escribe la cantidad contada (en ${fila.getAttribute("data-unidad") === "BULTOS" ? "bultos" : "unidades"}).`);
+  AnaquelModule.irAProductoPorCodigo(codigo);
 }
 
 /* Aviso flotante abajo (estilo CIMA), se cierra solo. */
@@ -1270,66 +1124,42 @@ function mostrarToast(titulo, subtitulo = "") {
   toastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
 }
 
-// "X de Y" sublíneas pendientes de una toma, sin depender de la pantalla.
-function pendientesDeToma(modo) {
-  const modoActual = modoToma;
-  modoToma = modo;
+// "X de Y" sublíneas de precios pendientes, sin depender de la pantalla.
+function pendientesDePrecios() {
   let total = 0, hechas = 0;
-  gruposDelModo().forEach(({ cat, subs }) => subs.forEach(sub => {
-    if (!productosDelModo(cat, sub).length) return;
+  gruposDePrecios().forEach(({ cat, subs }) => subs.forEach(sub => {
+    if (!productosParaToma(cat, sub).length) return;
     total++;
     if (estadoSublineaParaCliente(cat, sub).clave === "HOY") hechas++;
   }));
-  modoToma = modoActual;
   return `${total - hechas} de ${total}`;
 }
 
 async function terminarVisita() {
-  const ok = await mostrarConfirmacion(`${clienteActual.nombre}\nPrecios: ${pendientesDeToma("PRECIO")} sublíneas pendientes.\nInventario SURA: ${pendientesDeToma("INVENTARIO")} sublíneas pendientes.`, { titulo: "¿Terminar la visita?", textoConfirmar: "Terminar visita", variante: "info" });
+  const ok = await mostrarConfirmacion(`${clienteActual.nombre}\nPrecios: ${pendientesDePrecios()} sublíneas pendientes.\nChequeo de Anaquel: ${AnaquelModule.textoEstadoParaCliente()}.`, { titulo: "¿Terminar la visita?", textoConfirmar: "Terminar visita", variante: "info" });
   if (ok) cambiarCliente();
 }
 
-// Lee la pantalla de la sublínea según el modo y arma un registro por producto.
-function leerFilasDeToma() {
-  if (modoToma === "INVENTARIO") {
-    return [...document.querySelectorAll(".input-cantidad-inv")].map(inp => {
-      const row = inp.closest(".item-producto-row");
-      const cantidad = parseInt(inp.value, 10) || 0;
-      return { inp, marcada: row.getAttribute("data-presencia") || "", cantidad, unidad: row.getAttribute("data-unidad") || "UNIDADES" };
-    });
-  }
-  return [...document.querySelectorAll(".input-precio-prod")].map(inp => ({ inp, val: precioDeInput(inp) }));
-}
-
 async function guardarPreciosToma() {
-  const inventario = modoToma === "INVENTARIO";
-  const filas = leerFilasDeToma();
+  const filas = [...document.querySelectorAll(".input-precio-prod")].map(inp => ({ inp, val: precioDeInput(inp) }));
   if (!filas.length) return;
 
   // Primera pasada: solo valida y confirma, sin tocar registrosPreciosDB todavía
   // (así un "Cancelar" en la confirmación no deja cambios a medias).
-  if (inventario) {
-    const sinMarcar = filas.filter(f => f.marcada !== "NO" && f.cantidad === 0).length;
-    if (sinMarcar > 0) {
-      const continuar = await mostrarConfirmacion(`${sinMarcar} producto${sinMarcar === 1 ? "" : "s"} SURA sin marcar. Se guardará${sinMarcar === 1 ? "" : "n"} como «No está» en el anaquel. ¿Deseas continuar?`, { titulo: "Productos sin marcar", textoConfirmar: "Sí, guardar" });
-      if (!continuar) return;
-    }
-  } else {
-    if (!filas.some(f => f.val > 0)) {
-      const continuar = await mostrarConfirmacion("Ningún producto tiene precio: se guardarán todos como «No está» en el anaquel. ¿Deseas continuar?", { titulo: "Sin precios", textoConfirmar: "Sí, guardar" });
-      if (!continuar) return;
-    }
-    if (filas.some(f => f.val > PRECIO_ALERTA_CENTAVOS / 100)) {
-      const continuar = await mostrarConfirmacion("La tabla presenta valores mayores a 8.00$, ¿Estas Seguro que Deseas Guardar?", { titulo: "Precio elevado", textoConfirmar: "Sí, guardar" });
-      if (!continuar) return;
-    }
+  if (!filas.some(f => f.val > 0)) {
+    const continuar = await mostrarConfirmacion("Ningún producto tiene precio: se guardarán todos como «No está» en el anaquel. ¿Deseas continuar?", { titulo: "Sin precios", textoConfirmar: "Sí, guardar" });
+    if (!continuar) return;
+  }
+  if (filas.some(f => f.val > PRECIO_ALERTA_CENTAVOS / 100)) {
+    const continuar = await mostrarConfirmacion("La tabla presenta valores mayores a 8.00$, ¿Estas Seguro que Deseas Guardar?", { titulo: "Precio elevado", textoConfirmar: "Sí, guardar" });
+    if (!continuar) return;
   }
 
   const nuevosRegistros = [];
   filas.forEach(f => {
     const prodNombre = f.inp.getAttribute("data-producto");
-    // Solo reemplaza el registro del MISMO tipo de toma (el precio no pisa el inventario ni al revés).
-    registrosPreciosDB = registrosPreciosDB.filter(r => !(r.codCliente === clienteActual.cod && r.producto === prodNombre && r.fecha === clienteActual.fecha && esRegistroInventario(r) === inventario));
+    // Solo reemplaza el precio del mismo día (los registros viejos de inventario no se tocan).
+    registrosPreciosDB = registrosPreciosDB.filter(r => !(r.codCliente === clienteActual.cod && r.producto === prodNombre && r.fecha === clienteActual.fecha && !esRegistroInventario(r)));
     const registro = {
       id: Date.now() + Math.floor(Math.random() * 1000),
       fecha: clienteActual.fecha, codCliente: clienteActual.cod, nombreCliente: clienteActual.nombre,
@@ -1337,15 +1167,10 @@ async function guardarPreciosToma() {
       canal: clienteActual.canal, region: clienteActual.region, estado: clienteActual.estado, ciudad: clienteActual.ciudad,
       categoria: categoriaSeleccionada, sublinea: sublineaSeleccionada,
       producto: prodNombre, marca: f.inp.getAttribute("data-marca"), size: f.inp.getAttribute("data-size") || "", tipo: f.inp.getAttribute("data-tipo"),
-      toma: inventario ? "INVENTARIO" : "PRECIO",
-      precio: inventario ? 0 : f.val, // 0 = sin precio
-      presencia: inventario ? (f.cantidad > 0 ? "SI" : "NO") : (f.val > 0 ? "SI" : "NO"),
-      cantidad: inventario ? f.cantidad : 0, // cantidad contada en anaquel (solo inventario SURA)
-      ...(inventario ? {
-        unidadMedida: f.unidad, // "UNIDADES" o "BULTOS"
-        codigoArticulo: f.inp.getAttribute("data-codigo") || "",
-        unidadesPorBulto: parseInt(f.inp.getAttribute("data-upb"), 10) || 0,
-      } : {}),
+      toma: "PRECIO",
+      precio: f.val, // 0 = sin precio
+      presencia: f.val > 0 ? "SI" : "NO",
+      cantidad: 0,
       synced: false, // se marca true cuando llega a la nube (ver sincronizarPendientes)
     };
     registrosPreciosDB.push(registro);
@@ -1356,11 +1181,610 @@ async function guardarPreciosToma() {
   poblarFiltrosVisualizador(); // refresca Región/Estado/Ciudad de Analytics con los datos recién capturados
   renderCategoriasMenu();
   goToScreen(2);
-  mostrarToast(`«${nombreLegible(sublineaSeleccionada)}» queda en «Hoy»`, `${inventario ? "Inventario SURA" : "Precios"}: las pendientes siguen en «Nunca».`);
+  mostrarToast(`«${nombreLegible(sublineaSeleccionada)}» queda en «Hoy»`, "Precios: las pendientes siguen en «Nunca».");
 
   // Intenta subir a la nube en segundo plano; si falla (sin señal) queda
   // pendiente y se reintenta solo (ver sincronizarPendientes / evento 'online').
   nuevosRegistros.forEach(r => subirRegistroANube(r));
+}
+
+/* ============ 4.5 CHEQUEO DE ANAQUEL (DataCheck) ============
+   Módulo aparte de la toma de precios: por cliente y fecha, el asesor revisa
+   los SKU SURA marca por marca (Hay / Poco / Agotado, motivo, unidades en
+   anaquel y precio opcional), marca la ejecución visual por marca (exhibidor,
+   precio visible) y puede adjuntar una foto general.
+   - Local (offline-first): visitas en "datacheck_sura_anaquel_v1" indexadas por
+     clienteCodigo_fecha y cola en "datacheck_sura_anaquel_queue_v1". La foto va
+     a IndexedDB (no cabe en localStorage).
+   - Nube: colección "chequeosAnaquel" (un documento por visita, mismo id) y la
+     foto en chequeosAnaquel/{visita}/foto/principal. No toca "registrosPrecios". */
+const STORAGE_ANAQUEL = "datacheck_sura_anaquel_v1";
+const STORAGE_ANAQUEL_COLA = "datacheck_sura_anaquel_queue_v1";
+const MOTIVOS_ANAQUEL = ["Sin pedido", "Falta reposición", "Exhibidor vacío"];
+const ESTADOS_SKU = { HAY: "Hay", POCO: "Poco", AGOTADO: "Agotado" };
+const DIAS_CONSERVAR_SINCRONIZADAS = 45; // las visitas ya en la nube se borran del teléfono pasado este tiempo
+const claveFotoAnaquel = (visitKey) => `datacheck_foto_${visitKey}`;
+
+const AnaquelModule = {
+  visitaActual: null,
+  marcaActiva: "",
+  skusEnPantalla: [], // índice -> sku, para los onclick
+
+  /* ---------- Datos base ---------- */
+  // SKU del chequeo: el Catálogo SURA (query de artículos); si este teléfono no lo
+  // tiene, los productos SURA activos de la maestra.
+  skus() {
+    if (MAESTRO_CATALOGO_SURA.length) return MAESTRO_CATALOGO_SURA;
+    return MAESTRO_PRODUCTOS.filter(p => p.tipo === "SURA" && !productoInactivo(p));
+  },
+  claveSku(p) { return p.codigo || (p.id ? `ID${p.id}` : slugProducto(p.producto)); },
+  marcaDe(p) { return (p.marca || "SIN MARCA").toString().trim().toUpperCase(); },
+  marcas() { return [...new Set(this.skus().map(p => this.marcaDe(p)))].sort((a, b) => a.localeCompare(b, "es")); },
+
+  getAll() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_ANAQUEL) || "{}"); } catch (e) { return {}; }
+  },
+  saveAll(data) {
+    try { guardarLocal(STORAGE_ANAQUEL, JSON.stringify(data)); return true; }
+    catch (e) { mostrarAlerta("No se pudo guardar el chequeo en este teléfono: el almacenamiento está lleno.", "error"); return false; }
+  },
+  getCola() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_ANAQUEL_COLA) || "[]"); } catch (e) { return []; }
+  },
+  saveCola(cola) {
+    guardarLocal(STORAGE_ANAQUEL_COLA, JSON.stringify([...new Set(cola)]));
+    this.pintarBarraSync();
+  },
+
+  // Al iniciar: borra del teléfono las visitas ya sincronizadas y viejas (siguen en la nube).
+  limpiarAntiguas() {
+    const limite = new Date(Date.now() - DIAS_CONSERVAR_SINCRONIZADAS * 86400000).toISOString().slice(0, 10);
+    const all = this.getAll();
+    let cambio = false;
+    Object.entries(all).forEach(([k, v]) => {
+      if (v.syncStatus === "SINCRONIZADO" && v.fecha < limite) { delete all[k]; idbDel(claveFotoAnaquel(k)); cambio = true; }
+    });
+    if (cambio) this.saveAll(all);
+  },
+
+  visitaDeHoy() {
+    if (!clienteActual.cod) return null;
+    return this.getAll()[`${clienteActual.cod}_${clienteActual.fecha}`] || null;
+  },
+  resumen(v) {
+    const items = Object.values((v && v.items) || {}).filter(x => x.status);
+    return {
+      skus: items.length,
+      agotados: items.filter(x => x.status === "AGOTADO").length,
+      unidades: items.reduce((n, x) => n + (Number(x.unidades) || 0), 0),
+    };
+  },
+
+  /* ---------- Entrada desde Price check / cliente ---------- */
+  textoEstadoParaCliente() {
+    const v = this.visitaDeHoy();
+    if (!v) return "sin empezar";
+    const r = this.resumen(v);
+    if (v.estado !== "COMPLETADO") return `borrador (${r.skus} SKU revisados)`;
+    return `completado (${r.skus} SKU, ${v.syncStatus === "SINCRONIZADO" ? "sincronizado" : "en cola"})`;
+  },
+
+  pintarAccesoDesdePriceCheck() {
+    const el = document.getElementById("pc-anaquel-estado");
+    if (!el) return;
+    const v = this.visitaDeHoy();
+    if (!v) { el.textContent = "Sin empezar"; el.className = "text-xs font-medium text-amber-500"; return; }
+    const r = this.resumen(v);
+    if (v.estado === "COMPLETADO") { el.textContent = `Completado · ${r.skus} SKU`; el.className = "text-xs font-medium text-emerald-600"; }
+    else { el.textContent = `Borrador · ${r.skus} SKU`; el.className = "text-xs font-medium text-blue-600"; }
+  },
+
+  abrirParaClienteActual() {
+    const key = `${clienteActual.cod}_${clienteActual.fecha}`;
+    this.visitaActual = this.getAll()[key] || {
+      visitKey: key,
+      clienteCodigo: clienteActual.cod, clienteNombre: clienteActual.nombre,
+      canal: clienteActual.canal, region: clienteActual.region, estadoGeo: clienteActual.estado, ciudad: clienteActual.ciudad,
+      fecha: clienteActual.fecha,
+      asesorCodigo: asesorInfo.codigo || "",
+      estado: "BORRADOR", syncStatus: "LOCAL",
+      tieneFoto: false,
+      marcas: {}, items: {},
+    };
+    const marcas = this.marcas();
+    if (!marcas.includes(this.marcaActiva)) this.marcaActiva = marcas[0] || "";
+    document.getElementById("an-buscar").value = "";
+    document.getElementById("an-cliente-nombre").textContent = clienteActual.nombre;
+    document.getElementById("an-cliente-meta").textContent = `${clienteActual.cod} · ${clienteActual.ciudad || clienteActual.region} · ${clienteActual.fecha}`;
+    document.getElementById("an-aviso-catalogo").classList.toggle("hidden", MAESTRO_CATALOGO_SURA.length > 0);
+    this.render();
+    this.pintarFoto();
+    goToScreen(7);
+  },
+
+  /* ---------- Pantalla ---------- */
+  render() {
+    this.renderTabs();
+    this.renderFlagsMarca();
+    this.renderSkus();
+    this.renderCierre();
+    this.pintarBarraSync();
+  },
+
+  renderTabs() {
+    const v = this.visitaActual;
+    document.getElementById("an-tabs-marcas").innerHTML = this.marcas().map((m, i) => {
+      const skusMarca = this.skus().filter(p => this.marcaDe(p) === m);
+      const hechos = skusMarca.filter(p => (v.items[this.claveSku(p)] || {}).status).length;
+      const activa = m === this.marcaActiva && !this.hayBusqueda();
+      return `<button type="button" onclick="AnaquelModule.setMarca(${i})" class="flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition ${activa ? "bg-blue-600 text-white border-blue-600 shadow" : "bg-white text-slate-700 border-gray-200 hover:bg-gray-50"}">
+        ${escHtml(m)} <span class="${activa ? "text-blue-100" : "text-gray-400"} font-medium">${hechos}/${skusMarca.length}</span>
+      </button>`;
+    }).join("");
+  },
+
+  setMarca(i) {
+    this.marcaActiva = this.marcas()[i];
+    document.getElementById("an-buscar").value = "";
+    this.renderTabs();
+    this.renderFlagsMarca();
+    this.renderSkus();
+    document.getElementById("an-tabs-marcas").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  },
+
+  hayBusqueda() { return !!document.getElementById("an-buscar").value.trim(); },
+  onBuscar() { this.renderTabs(); this.renderFlagsMarca(); this.renderSkus(); },
+
+  renderFlagsMarca() {
+    const caja = document.getElementById("an-flags-marca");
+    caja.classList.toggle("hidden", this.hayBusqueda());
+    document.getElementById("an-marca-label").textContent = this.marcaActiva ? `· ${this.marcaActiva}` : "";
+    const flags = this.visitaActual.marcas[this.marcaActiva] || {};
+    const pintar = (id, activo) => {
+      document.getElementById(id).className = `px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5 ${activo ? "bg-emerald-50 text-emerald-700 border-emerald-300" : "bg-gray-50 text-gray-500 border-gray-200"}`;
+    };
+    pintar("an-toggle-exhibidor", !!flags.exhibidor);
+    pintar("an-toggle-precio", !!flags.precioVisible);
+  },
+
+  toggleFlagMarca(flag) {
+    const m = this.marcaActiva;
+    if (!m) return;
+    if (!this.visitaActual.marcas[m]) this.visitaActual.marcas[m] = { exhibidor: false, precioVisible: false };
+    this.visitaActual.marcas[m][flag] = !this.visitaActual.marcas[m][flag];
+    this.persistir();
+    this.renderFlagsMarca();
+  },
+
+  skusAMostrar() {
+    const q = document.getElementById("an-buscar").value.trim();
+    if (!q) return this.skus().filter(p => this.marcaDe(p) === this.marcaActiva);
+    const nq = normTxt(q), cb = claveBarras(q);
+    return this.skus().filter(p => normTxt(p.producto).includes(nq) || normTxt(p.marca).includes(nq) || String(p.codigo || "") === q
+      || (cb.length >= 6 && p.barrasUnidad && claveBarras(p.barrasUnidad) === cb)).slice(0, 60);
+  },
+
+  renderSkus() {
+    const lista = this.skusAMostrar()
+      .sort((a, b) => (a.sublinea || "").localeCompare(b.sublinea || "", "es") || a.producto.localeCompare(b.producto, "es"));
+    this.skusEnPantalla = lista;
+    const cont = document.getElementById("an-lista-skus");
+    if (!lista.length) {
+      cont.innerHTML = `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">${this.hayBusqueda() ? "No se encontró ese producto SURA." : "No hay productos para esta marca."}</div>`;
+      return;
+    }
+    let html = "", lineaActual = null;
+    lista.forEach((p, i) => {
+      const linea = p.sublinea || "";
+      if (linea !== lineaActual) { // agrupa por Línea para que las marcas largas se lean mejor
+        html += `<p class="px-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-gray-400">${escHtml(linea || "Sin línea")}</p>`;
+        lineaActual = linea;
+      }
+      html += this.htmlTarjeta(p, i);
+    });
+    cont.innerHTML = html;
+  },
+
+  item(p) { return this.visitaActual.items[this.claveSku(p)] || { status: "", unidades: 0, precioUsd: null, motivo: "" }; },
+
+  htmlTarjeta(p, i) {
+    const it = this.item(p);
+    const estiloEstado = (st) => {
+      const activo = it.status === st;
+      if (st === "HAY") return activo ? "bg-emerald-600 text-white border-emerald-600 shadow-sm" : "bg-white text-slate-700 border-gray-200 hover:bg-emerald-50";
+      if (st === "POCO") return activo ? "bg-amber-500 text-white border-amber-500 shadow-sm" : "bg-white text-slate-700 border-gray-200 hover:bg-amber-50";
+      return activo ? "bg-rose-500 text-white border-rose-500 shadow-sm" : "bg-white text-slate-700 border-gray-200 hover:bg-rose-50";
+    };
+    const conMotivo = it.status === "POCO" || it.status === "AGOTADO";
+    const agotado = it.status === "AGOTADO";
+    const detalle = [nombreLegible(p.size), p.codigo ? `Cód. ${p.codigo}` : ""].filter(Boolean).join(" · ");
+    return `
+      <div class="tarjeta-sku bg-white rounded-2xl shadow-sm p-4 space-y-3 transition" data-clave="${escHtml(this.claveSku(p))}">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[10px] font-bold text-blue-600 uppercase">${escHtml(this.marcaDe(p))}${detalle ? ` · ${escHtml(detalle)}` : ""}</span>
+            <h4 class="text-sm font-medium text-gray-900 leading-snug">${escHtml(nombreLegible(tituloProducto(p)))}</h4>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 sm:w-64 flex-shrink-0">
+            ${Object.entries(ESTADOS_SKU).map(([st, txt]) => `<button type="button" onclick="AnaquelModule.setStatus(${i}, '${st}')" class="py-2 rounded-lg text-xs font-bold border transition ${estiloEstado(st)}">${txt}</button>`).join("")}
+          </div>
+        </div>
+        ${conMotivo ? `
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-gray-400 uppercase mr-1">Motivo:</span>
+          ${MOTIVOS_ANAQUEL.map((mot, j) => `<button type="button" onclick="AnaquelModule.setMotivo(${i}, ${j})" class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${it.motivo === mot ? "bg-rose-50 text-rose-700 border-rose-300" : "bg-gray-50 text-gray-600 border-gray-200"}">${mot}</button>`).join("")}
+        </div>` : ""}
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-gray-600">Unidades en anaquel</span>
+            <div class="flex items-center border border-gray-300 rounded-lg overflow-hidden bg-white ${agotado ? "opacity-40" : ""}">
+              <button type="button" onclick="AnaquelModule.chgUnidades(${i}, -1)" ${agotado ? "disabled" : ""} class="px-3 py-1.5 text-sm font-black text-gray-700 hover:bg-gray-100">-</button>
+              <input type="text" inputmode="numeric" value="${it.unidades || 0}" ${agotado ? "disabled" : ""} oninput="AnaquelModule.setUnidades(${i}, this)" onfocus="this.select()" class="input-unidades-anaquel w-12 text-center text-xs font-bold focus:outline-none bg-white">
+              <button type="button" onclick="AnaquelModule.chgUnidades(${i}, 1)" ${agotado ? "disabled" : ""} class="px-3 py-1.5 text-sm font-black text-gray-700 hover:bg-gray-100">+</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-bold text-gray-500">Precio $ USD</label>
+            <input type="text" inputmode="numeric" autocomplete="off" placeholder="Opcional" value="${it.precioUsd ? Number(it.precioUsd).toFixed(2) : ""}" onkeydown="manejarTeclaPrecioATM(event)" onpaste="manejarPegadoPrecioATM(event)" oninput="AnaquelModule.setPrecio(${i}, this)" class="w-24 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+        </div>
+      </div>`;
+  },
+
+  // Vuelve a dibujar una sola tarjeta (no toda la lista: no se pierde el scroll).
+  repintarTarjeta(i) {
+    const p = this.skusEnPantalla[i];
+    const vieja = document.querySelector(`#an-lista-skus .tarjeta-sku[data-clave="${CSS.escape(this.claveSku(p))}"]`);
+    if (!vieja) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = this.htmlTarjeta(p, i).trim();
+    vieja.replaceWith(tmp.firstElementChild);
+  },
+
+  asegurarItem(p) {
+    const k = this.claveSku(p);
+    if (!this.visitaActual.items[k]) {
+      this.visitaActual.items[k] = { producto: p.producto, marca: this.marcaDe(p), linea: p.sublinea || "", categoria: p.categoria || "", status: "", unidades: 0, precioUsd: null, motivo: "" };
+    }
+    return this.visitaActual.items[k];
+  },
+
+  limpiarItemSiVacio(p) {
+    const k = this.claveSku(p), it = this.visitaActual.items[k];
+    if (it && !it.status && !it.unidades && !it.precioUsd) delete this.visitaActual.items[k];
+  },
+
+  setStatus(i, st) {
+    const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
+    it.status = it.status === st ? "" : st; // tocar de nuevo el mismo estado lo desmarca
+    if (it.status === "AGOTADO") it.unidades = 0;
+    if (it.status === "HAY" || !it.status) it.motivo = "";
+    this.limpiarItemSiVacio(p);
+    this.persistir();
+    this.repintarTarjeta(i);
+    this.renderTabs();
+    this.renderCierre();
+  },
+
+  setMotivo(i, j) {
+    const it = this.asegurarItem(this.skusEnPantalla[i]);
+    it.motivo = it.motivo === MOTIVOS_ANAQUEL[j] ? "" : MOTIVOS_ANAQUEL[j];
+    this.persistir();
+    this.repintarTarjeta(i);
+  },
+
+  // Contar unidades sin haber marcado estado lo deja en "Hay".
+  aplicarUnidades(i, valor) {
+    const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
+    if (it.status === "AGOTADO") return it;
+    it.unidades = Math.max(0, Math.min(9999, valor));
+    const cambiaEstado = it.unidades > 0 && !it.status;
+    if (cambiaEstado) it.status = "HAY";
+    this.limpiarItemSiVacio(p);
+    this.persistir();
+    if (cambiaEstado) { this.renderTabs(); }
+    this.renderCierre();
+    return { it, cambiaEstado };
+  },
+
+  chgUnidades(i, delta) {
+    const it = this.item(this.skusEnPantalla[i]);
+    this.aplicarUnidades(i, (Number(it.unidades) || 0) + delta);
+    this.repintarTarjeta(i);
+  },
+
+  setUnidades(i, input) {
+    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 4);
+    const r = this.aplicarUnidades(i, parseInt(input.value, 10) || 0);
+    if (r && r.cambiaEstado) { // repinta solo los botones de estado, sin perder el foco del campo
+      const tarjeta = input.closest(".tarjeta-sku");
+      tarjeta.querySelectorAll(".grid button")[0].className = "py-2 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-sm";
+    }
+  },
+
+  setPrecio(i, input) {
+    const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
+    const v = precioDeInput(input);
+    it.precioUsd = v > 0 ? v : null;
+    this.limpiarItemSiVacio(p);
+    this.persistir();
+  },
+
+  /* ---------- Foto (1 por visita, comprimida) ---------- */
+  onFotoSeleccionada(event) {
+    const archivo = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!archivo) return;
+    const lector = new FileReader();
+    lector.onload = (ev) => {
+      const img = new Image();
+      img.onload = async () => {
+        const canvas = document.createElement("canvas");
+        const escala = Math.min(1, 800 / Math.max(img.width, img.height));
+        canvas.width = Math.round(img.width * escala);
+        canvas.height = Math.round(img.height * escala);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
+        try {
+          await idbSet(claveFotoAnaquel(this.visitaActual.visitKey), dataUrl);
+        } catch (e) {
+          mostrarAlerta("No se pudo guardar la foto en este teléfono.", "error");
+          return;
+        }
+        this.visitaActual.tieneFoto = true;
+        this.persistir();
+        this.pintarFoto();
+        mostrarToast("Foto del anaquel guardada", "Se comprimió y se enviará con el chequeo.");
+      };
+      img.src = ev.target.result;
+    };
+    lector.readAsDataURL(archivo);
+  },
+
+  async pintarFoto() {
+    const caja = document.getElementById("an-foto-thumb");
+    const v = this.visitaActual;
+    const foto = v && v.tieneFoto ? await idbGet(claveFotoAnaquel(v.visitKey)) : null;
+    caja.innerHTML = foto ? `<img src="${foto}" class="w-full h-full object-cover" alt="Foto del anaquel">` : `<i class="fa-solid fa-camera"></i>`;
+    document.getElementById("an-foto-label").textContent = foto ? "Foto adjuntada y comprimida en la visita." : "1 foto general comprimida por visita.";
+    document.getElementById("an-btn-ver-foto").classList.toggle("hidden", !foto);
+  },
+
+  async verFoto() {
+    const foto = await idbGet(claveFotoAnaquel(this.visitaActual.visitKey));
+    if (foto) mostrarImagenAmpliada(foto);
+  },
+
+  /* ---------- Guardado, cierre y cola ---------- */
+  persistir() {
+    const v = this.visitaActual;
+    v.actualizadoEn = new Date().toISOString();
+    // Un chequeo ya cerrado que se corrige vuelve a la cola para subir la corrección.
+    if (v.estado === "COMPLETADO" && v.syncStatus !== "EN_COLA") {
+      v.syncStatus = "EN_COLA";
+      this.saveCola([...this.getCola(), v.visitKey]);
+    }
+    const all = this.getAll();
+    all[v.visitKey] = v;
+    this.saveAll(all);
+  },
+
+  renderCierre() {
+    const v = this.visitaActual, r = this.resumen(v);
+    document.getElementById("an-cierre-estado").textContent = v.estado === "COMPLETADO" ? "Chequeo completado" : "Borrador local";
+    const badge = document.getElementById("an-cierre-badge");
+    if (v.syncStatus === "EN_COLA") { badge.textContent = "En cola"; badge.className = "bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full text-[11px]"; }
+    else if (v.syncStatus === "SINCRONIZADO") { badge.textContent = "Sincronizado"; badge.className = "bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full text-[11px]"; }
+    else badge.className = "hidden";
+    document.getElementById("an-cierre-meta").textContent = `${r.skus} SKU${r.skus === 1 ? "" : "s"} · ${r.agotados} agotado${r.agotados === 1 ? "" : "s"} · ${r.unidades} unidades`;
+  },
+
+  guardarBorrador() {
+    this.persistir();
+    this.renderCierre();
+    mostrarToast("Borrador guardado", "Queda en este teléfono hasta que cierres el chequeo.");
+  },
+
+  async cerrarVisita() {
+    const r = this.resumen(this.visitaActual);
+    if (!r.skus) { await mostrarAlerta("Marca al menos 1 SKU (Hay, Poco o Agotado) antes de cerrar el chequeo.", "advertencia"); return; }
+    this.visitaActual.estado = "COMPLETADO";
+    this.visitaActual.syncStatus = "EN_COLA";
+    this.persistir();
+    this.saveCola([...this.getCola(), this.visitaActual.visitKey]);
+    this.renderCierre();
+    mostrarToast("Chequeo completado", "Quedó en la cola y se sincroniza en cuanto haya señal.");
+    this.sincronizarCola({ silencioso: true });
+  },
+
+  pintarBarraSync() {
+    const n = this.getCola().length;
+    const badge = document.getElementById("an-cola-badge");
+    if (!badge) return;
+    badge.textContent = `${n} en cola`;
+    badge.className = `font-bold px-2 py-0.5 rounded-full ${n ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`;
+    const online = navigator.onLine;
+    document.getElementById("an-net-dot").className = `w-2.5 h-2.5 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`;
+    document.getElementById("an-net-label").textContent = online ? "Con conexión · guarda también sin señal" : "Sin conexión · se guarda en el teléfono";
+  },
+
+  sincronizando: false,
+  async sincronizarCola({ silencioso = false } = {}) {
+    const cola = this.getCola();
+    if (!cola.length) { if (!silencioso) mostrarToast("Nada pendiente", "No hay chequeos en cola."); return; }
+    if (!dbNube) { if (!silencioso) mostrarAlerta("Firebase no está configurado: los chequeos quedan en este teléfono.", "advertencia"); return; }
+    if (!navigator.onLine) { if (!silencioso) mostrarToast("Sin conexión", "Se sincroniza solo cuando vuelva la señal."); return; }
+    if (this.sincronizando) return;
+    this.sincronizando = true;
+    const all = this.getAll();
+    let ok = 0, fallos = 0;
+    for (const key of cola) {
+      const v = all[key];
+      if (!v) { ok++; continue; } // ya no existe en el teléfono: se saca de la cola
+      try {
+        const { syncStatus, ...doc } = v;
+        await dbNube.collection("chequeosAnaquel").doc(key).set({ ...doc, estadoVisita: v.estado, sincronizadoEn: new Date().toISOString() });
+        if (v.tieneFoto) {
+          const foto = await idbGet(claveFotoAnaquel(key));
+          if (foto) await dbNube.collection("chequeosAnaquel").doc(key).collection("foto").doc("principal").set({ fotoDataUrl: foto, actualizadoEn: v.actualizadoEn || "" });
+        }
+        v.syncStatus = "SINCRONIZADO";
+        ok++;
+      } catch (err) {
+        console.warn(`[DataCheck] No se pudo sincronizar el chequeo ${key}:`, err.message);
+        fallos++;
+      }
+    }
+    this.saveAll(all);
+    this.saveCola(cola.filter(k => all[k] && all[k].syncStatus !== "SINCRONIZADO"));
+    this.sincronizando = false;
+    if (this.visitaActual && all[this.visitaActual.visitKey]) {
+      this.visitaActual.syncStatus = all[this.visitaActual.visitKey].syncStatus;
+      if (!document.getElementById("screen-7").classList.contains("hidden")) this.renderCierre();
+    }
+    if (!silencioso || fallos) {
+      if (fallos) mostrarToast(`${ok} sincronizado${ok === 1 ? "" : "s"}, ${fallos} pendiente${fallos === 1 ? "" : "s"}`, "Se reintenta solo cuando haya señal.");
+      else mostrarToast(`${ok} chequeo${ok === 1 ? "" : "s"} sincronizado${ok === 1 ? "" : "s"}`, "Ya están en la nube.");
+    }
+  },
+
+  /* ---------- Escáner ---------- */
+  irAProductoPorCodigo(codigo) {
+    const enCatalogo = buscarProductoPorCodigo(codigo, this.skus());
+    if (!enCatalogo) {
+      const enMaestra = buscarProductoPorCodigo(codigo);
+      if (enMaestra && enMaestra.p.tipo !== "SURA") estadoEscaner(`«${nombreLegible(enMaestra.p.producto)}» es de la competencia: no se revisa en el chequeo SURA.`, "error");
+      else if (!MAESTRO_CATALOGO_SURA.length) estadoEscaner("El Catálogo SURA no está cargado en este dispositivo, por eso no se reconocen los códigos. Pide al administrador que suba el query de artículos.", "error");
+      else estadoEscaner(`El código ${codigo} no está en el Catálogo SURA.`, "error");
+      return;
+    }
+    const p = enCatalogo.p;
+    cerrarEscaner();
+    this.marcaActiva = this.marcaDe(p);
+    document.getElementById("an-buscar").value = "";
+    this.renderTabs(); this.renderFlagsMarca(); this.renderSkus();
+    const tarjeta = document.querySelector(`#an-lista-skus .tarjeta-sku[data-clave="${CSS.escape(this.claveSku(p))}"]`);
+    if (tarjeta) {
+      setTimeout(() => tarjeta.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+      tarjeta.classList.add("ring-2", "ring-blue-400");
+      setTimeout(() => tarjeta.classList.remove("ring-2", "ring-blue-400"), 2200);
+    }
+    mostrarToast(`Escaneado: ${nombreLegible(tituloProducto(p))}`, "Marca Hay / Poco / Agotado y las unidades en anaquel.");
+  },
+};
+
+/* ---------- Analytics: Anaquel & Ejecución ---------- */
+let chequeosNube = []; // visitas de todos los asesores (Admin/BI, en vivo)
+let unsubscribeChequeosEnVivo = null;
+let chartAnaquelMarcas = null, chartAnaquelMotivos = null;
+
+function suscribirseChequeosEnVivo() {
+  if (!dbNube || unsubscribeChequeosEnVivo) return;
+  unsubscribeChequeosEnVivo = dbNube.collection("chequeosAnaquel").onSnapshot(
+    snap => { chequeosNube = snap.docs.map(d => d.data()); renderAnaliticaAnaquel(); },
+    err => console.error("[DataCheck] Error en la suscripción a chequeos:", err)
+  );
+}
+function desuscribirseChequeosEnVivo() {
+  if (unsubscribeChequeosEnVivo) { unsubscribeChequeosEnVivo(); unsubscribeChequeosEnVivo = null; }
+}
+
+// Visitas para Analytics: las de la nube y, encima, las de este teléfono (pueden ser más nuevas).
+function chequeosParaAnalytics() {
+  const porClave = new Map(chequeosNube.map(v => [v.visitKey, v]));
+  Object.values(AnaquelModule.getAll()).forEach(v => {
+    const nube = porClave.get(v.visitKey);
+    if (!nube || (v.actualizadoEn || "") > (nube.actualizadoEn || "")) porClave.set(v.visitKey, v);
+  });
+  return [...porClave.values()];
+}
+
+function chequeosFiltrados() {
+  const val = (id) => document.getElementById(id).value;
+  const reg = val("filter-region"), est = val("filter-estado"), ciu = val("filter-ciudad"), can = val("filter-canal");
+  const ini = val("filter-fecha-inicio"), fin = val("filter-fecha-fin"), cat = val("filter-categoria");
+  return chequeosParaAnalytics().filter(v =>
+    (!reg || v.region === reg) && (!est || v.estadoGeo === est) && (!ciu || v.ciudad === ciu) && (!can || v.canal === can)
+    && (!ini || v.fecha >= ini) && (!fin || v.fecha <= fin)
+  ).map(v => cat ? { ...v, items: Object.fromEntries(Object.entries(v.items || {}).filter(([, it]) => normTxt(it.categoria) === normTxt(cat))) } : v);
+}
+
+function renderAnaliticaAnaquel() {
+  if (document.getElementById("analytics-anaquel").classList.contains("hidden")) return;
+  const visitas = chequeosFiltrados();
+  let total = 0, disponibles = 0, agotados = 0, sumaUnidades = 0;
+  const porMarca = {}, porMotivo = {};
+  visitas.forEach(v => Object.values(v.items || {}).forEach(it => {
+    if (!it.status) return;
+    total++;
+    if (it.status !== "AGOTADO") disponibles++; else agotados++;
+    sumaUnidades += Number(it.unidades) || 0;
+    const m = it.marca || "SIN MARCA";
+    porMarca[m] = porMarca[m] || { HAY: 0, POCO: 0, AGOTADO: 0 };
+    porMarca[m][it.status]++;
+    if (it.motivo) porMotivo[it.motivo] = (porMotivo[it.motivo] || 0) + 1;
+  }));
+  document.getElementById("kpi-osa").textContent = total ? `${Math.round(disponibles / total * 100)}%` : "0%";
+  document.getElementById("kpi-oos").textContent = agotados;
+  document.getElementById("kpi-prom-unidades").textContent = total ? (sumaUnidades / total).toFixed(1) : "0.0";
+  document.getElementById("kpi-visitas").textContent = visitas.filter(v => Object.values(v.items || {}).some(it => it.status)).length;
+
+  if (typeof Chart === "undefined") return;
+  const marcas = Object.keys(porMarca).sort((a, b) => a.localeCompare(b, "es"));
+  if (chartAnaquelMarcas) chartAnaquelMarcas.destroy();
+  chartAnaquelMarcas = new Chart(document.getElementById("chart-anaquel-marcas"), {
+    type: "bar",
+    data: {
+      labels: marcas.length ? marcas : ["Sin datos"],
+      datasets: [
+        { label: "Hay", data: marcas.map(m => porMarca[m].HAY), backgroundColor: "#17994e", borderRadius: 6 },
+        { label: "Poco", data: marcas.map(m => porMarca[m].POCO), backgroundColor: "#e0a93a", borderRadius: 6 },
+        { label: "Agotado", data: marcas.map(m => porMarca[m].AGOTADO), backgroundColor: "#f43f5e", borderRadius: 6 },
+      ],
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } } },
+  });
+  const motivos = MOTIVOS_ANAQUEL.filter(m => porMotivo[m]);
+  if (chartAnaquelMotivos) chartAnaquelMotivos.destroy();
+  chartAnaquelMotivos = new Chart(document.getElementById("chart-anaquel-motivos"), {
+    type: "doughnut",
+    data: {
+      labels: motivos.length ? motivos : ["Sin datos"],
+      datasets: [{ data: motivos.length ? motivos.map(m => porMotivo[m]) : [1], backgroundColor: motivos.length ? ["#f43f5e", "#e0a93a", "#2b59e0"] : ["#e3e1ea"] }],
+    },
+    options: { responsive: true, maintainAspectRatio: false },
+  });
+}
+
+function cambiarPestanaAnalytics(pestana) {
+  const anaquel = pestana === "ANAQUEL";
+  document.getElementById("analytics-precios").classList.toggle("hidden", anaquel);
+  document.getElementById("analytics-anaquel").classList.toggle("hidden", !anaquel);
+  [["tab-analytics-precios", !anaquel], ["tab-analytics-anaquel", anaquel]].forEach(([id, activo]) => {
+    document.getElementById(id).className = `flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-sm font-medium transition ${activo ? "bg-blue-600 text-white shadow" : "text-gray-700 hover:bg-gray-50"}`;
+  });
+  if (anaquel) renderAnaliticaAnaquel(); else actualizarVisualizadorAnalytics();
+}
+
+// Filas del Excel: una por SKU revisado en cada visita.
+function filasExcelChequeos() {
+  const filas = [];
+  chequeosFiltrados().forEach(v => Object.entries(v.items || {}).forEach(([codigo, it]) => {
+    if (!it.status) return;
+    const flags = (v.marcas || {})[it.marca] || {};
+    filas.push({
+      "Fecha": v.fecha, "Cód. Cliente": v.clienteCodigo, "Cliente": v.clienteNombre, "Ruta Asesor": v.asesorCodigo || "",
+      "Canal": v.canal, "Región": v.region, "Estado": v.estadoGeo, "Ciudad": v.ciudad,
+      "Categoría": it.categoria || "", "Línea": it.linea || "", "Marca": it.marca, "Código SURA": codigo, "Producto": it.producto,
+      "Disponibilidad": ESTADOS_SKU[it.status] || it.status, "Motivo": it.motivo || "",
+      "Unidades en anaquel": Number(it.unidades) || 0, "Precio ($)": it.precioUsd || "",
+      "Exhibidor presente (marca)": flags.exhibidor ? "Sí" : "No", "Precio visible (marca)": flags.precioVisible ? "Sí" : "No",
+      "Foto": v.tieneFoto ? "Sí" : "No", "Estado del chequeo": v.estado === "COMPLETADO" ? "Completado" : "Borrador",
+    });
+  }));
+  return filas;
 }
 
 /* ============ 5. FILTROS Y VISUALIZADOR ANALYTICS ============
@@ -1468,7 +1892,7 @@ function obtenerDataFiltrada() {
   });
 }
 
-function aplicarFiltrosDashboard() { actualizarVisualizadorAnalytics(); }
+function aplicarFiltrosDashboard() { actualizarVisualizadorAnalytics(); renderAnaliticaAnaquel(); }
 
 function actualizarVisualizadorAnalytics() {
   // Los registros de solo inventario (sin precio) no entran en promedios, mínimos ni gráficos.
@@ -1843,7 +2267,8 @@ function totalEnUnidades(r) {
 
 async function exportarExcel() {
   const dataFiltrada = obtenerDataFiltrada();
-  if (!dataFiltrada.length) { await mostrarAlerta("Sin registros.", "info"); return; }
+  const chequeos = filasExcelChequeos();
+  if (!dataFiltrada.length && !chequeos.length) { await mostrarAlerta("Sin registros.", "info"); return; }
   // Registros antiguos (capturados antes de guardar "size" por registro) recurren
   // al maestro de productos actual como respaldo para no dejar la columna vacía.
   const sizePorProducto = new Map(MAESTRO_PRODUCTOS.map(p => [p.producto, p.size]));
@@ -1870,7 +2295,8 @@ async function exportarExcel() {
   const wb = XLSX.utils.book_new();
   if (precios.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(precios), "Precios");
   if (inventario.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(inventario), "Inventario SURA");
-  XLSX.writeFile(wb, `DataPrice_${new Date().toISOString().split('T')[0]}.xlsx`);
+  if (chequeos.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(chequeos), "Chequeo Anaquel");
+  XLSX.writeFile(wb, `DataCheck_${new Date().toISOString().split('T')[0]}.xlsx`);
 }
 
 /* ===================== 9. SINCRONIZACIÓN CON LA NUBE (Firebase Firestore) =====================
@@ -1886,14 +2312,14 @@ let unsubscribeAnalyticsEnVivo = null;
 
 function inicializarFirebase() {
   if (typeof FIREBASE_CONFIG === "undefined" || !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("TU_")) {
-    console.warn("[DataPrice] Firebase no configurado (ver firebase-config.js): Administrador/BI solo verán los datos de ESTE dispositivo.");
+    console.warn("[DataCheck] Firebase no configurado (ver firebase-config.js): Administrador/BI solo verán los datos de ESTE dispositivo.");
     return;
   }
   try {
     firebase.initializeApp(FIREBASE_CONFIG);
     dbNube = firebase.firestore();
   } catch (err) {
-    console.error("[DataPrice] Error al inicializar Firebase:", err);
+    console.error("[DataCheck] Error al inicializar Firebase:", err);
   }
 }
 
@@ -1904,7 +2330,7 @@ async function subirRegistroANube(registro) {
     registro.synced = true;
     guardarLocal('registrosPrecios', JSON.stringify(registrosPreciosDB));
   } catch (err) {
-    console.warn("[DataPrice] No se pudo sincronizar el registro " + registro.id + " (se reintentará cuando haya conexión):", err.message);
+    console.warn("[DataCheck] No se pudo sincronizar el registro " + registro.id + " (se reintentará cuando haya conexión):", err.message);
   }
 }
 
@@ -1940,7 +2366,7 @@ function suscribirseAnalyticsEnVivo() {
       poblarFiltrosVisualizador();
       actualizarVisualizadorAnalytics();
     },
-    err => console.error("[DataPrice] Error en la suscripción en vivo a Analytics:", err)
+    err => console.error("[DataCheck] Error en la suscripción en vivo a Analytics:", err)
   );
 }
 
@@ -1988,7 +2414,7 @@ async function subirMaestroANube(nombreMaestro, datosArray) {
     await metaRef.set({ version: nuevaVersion, chunks: chunks.length, total: datosArray.length, actualizadoEn: new Date().toISOString() });
     return true;
   } catch (err) {
-    console.error(`[DataPrice] No se pudo sincronizar el maestro "${nombreMaestro}" a la nube:`, err);
+    console.error(`[DataCheck] No se pudo sincronizar el maestro "${nombreMaestro}" a la nube:`, err);
     return false;
   }
 }
@@ -2011,7 +2437,7 @@ async function descargarMaestroDeNubeSiCambio(nombreMaestro) {
     guardarLocal(`maestro_${nombreMaestro}_version`, String(meta.version));
     return datos;
   } catch (err) {
-    console.warn(`[DataPrice] No se pudo revisar actualizaciones del maestro "${nombreMaestro}":`, err.message);
+    console.warn(`[DataCheck] No se pudo revisar actualizaciones del maestro "${nombreMaestro}":`, err.message);
     return null;
   }
 }
@@ -2047,7 +2473,7 @@ async function cargarOrdenListados() {
       guardarLocal('ordenListados', JSON.stringify({ categorias: ORDEN_CATEGORIAS, sublineas: ORDEN_SUBLINEAS, productos: ORDEN_PRODUCTOS }));
     }
   } catch (err) {
-    console.warn("[DataPrice] No se pudo cargar el orden de listados desde la nube:", err.message);
+    console.warn("[DataCheck] No se pudo cargar el orden de listados desde la nube:", err.message);
   }
 }
 
@@ -2060,7 +2486,7 @@ async function guardarOrdenEnNube() {
     });
     return true;
   } catch (err) {
-    console.error("[DataPrice] No se pudo sincronizar el orden de listados a la nube:", err);
+    console.error("[DataCheck] No se pudo sincronizar el orden de listados a la nube:", err);
     return false;
   }
 }
@@ -2088,7 +2514,7 @@ async function cargarIndiceImagenesProductos() {
       guardarLocal('imagenesProductosIndice', JSON.stringify([...IMAGENES_PRODUCTOS_INDICE]));
     }
   } catch (err) {
-    console.warn("[DataPrice] No se pudo cargar el índice de imágenes de productos:", err.message);
+    console.warn("[DataCheck] No se pudo cargar el índice de imágenes de productos:", err.message);
   }
 }
 
@@ -2286,7 +2712,7 @@ async function obtenerImagenProducto(slug) {
     await idbSet(`imgProducto_${slug}`, base64).catch(() => {});
     return base64;
   } catch (err) {
-    console.warn(`[DataPrice] No se pudo cargar la imagen del producto (${slug}):`, err.message);
+    console.warn(`[DataCheck] No se pudo cargar la imagen del producto (${slug}):`, err.message);
     return null;
   }
 }
@@ -2593,7 +3019,7 @@ async function cargarVistas() {
       guardarLocal('vistasToma', JSON.stringify(vistasComoObjeto()));
     }
   } catch (err) {
-    console.warn("[DataPrice] No se pudieron cargar las vistas desde la nube:", err.message);
+    console.warn("[DataCheck] No se pudieron cargar las vistas desde la nube:", err.message);
   }
 }
 
@@ -2604,7 +3030,7 @@ async function guardarVistasEnNube() {
     await dbNube.collection("maestroMeta").doc("vistas").set({ ...vistasComoObjeto(), actualizadoEn: new Date().toISOString() });
     return true;
   } catch (err) {
-    console.error("[DataPrice] No se pudieron sincronizar las vistas a la nube:", err);
+    console.error("[DataCheck] No se pudieron sincronizar las vistas a la nube:", err);
     return false;
   }
 }
@@ -2725,13 +3151,18 @@ window.onload = async function () {
   MAESTRO_CATALOGO_SURA = (await idbGet("maestroCatalogoSura")) || [];
   // Si el catálogo no está en el dispositivo (p. ej. no cupo antes), se fuerza a bajarlo otra vez.
   if (!MAESTRO_CATALOGO_SURA.length) localStorage.removeItem("maestro_catalogoSura_version");
-  try { await sincronizarMaestrosDesdeNube(); } catch (err) { console.warn("[DataPrice] No se pudieron sincronizar los maestros:", err.message); }
+  try { await sincronizarMaestrosDesdeNube(); } catch (err) { console.warn("[DataCheck] No se pudieron sincronizar los maestros:", err.message); }
   await Promise.all([cargarOrdenListados(), cargarIndiceImagenesProductos(), cargarVistas()]);
   document.getElementById("fecha-captura").value = new Date().toISOString().split('T')[0];
   actualizarInfoAsesorDOM();
   poblarFiltrosVisualizador();
   sincronizarPendientes(); // sube en segundo plano lo que quedó pendiente de una sesión anterior sin señal
   window.addEventListener('online', sincronizarPendientes);
+  // Chequeo de Anaquel: limpia visitas viejas ya sincronizadas y sube la cola pendiente.
+  AnaquelModule.limpiarAntiguas();
+  AnaquelModule.sincronizarCola({ silencioso: true });
+  window.addEventListener('online', () => { AnaquelModule.pintarBarraSync(); AnaquelModule.sincronizarCola({ silencioso: true }); });
+  window.addEventListener('offline', () => AnaquelModule.pintarBarraSync());
 
   // Restaura la sesión activa (si la hay) para que el usuario no tenga que
   // volver a loguearse en cada recarga; "Cerrar sesión" la borra.
