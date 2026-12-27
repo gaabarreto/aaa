@@ -976,7 +976,7 @@ function manejarTeclaPrecioATM(event) {
     input.value = formatearCentavos(limitarCentavos(obtenerCentavosDeInput(input) * 10 + Number(tecla)));
   }
   // cualquier otra tecla (letras, símbolos) queda ignorada por el preventDefault de arriba
-  input.dispatchEvent(new Event("input", { bubbles: true })); // avisa a quien escuche (Chequeo de Anaquel)
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function manejarPegadoPrecioATM(event) {
@@ -1190,8 +1190,8 @@ async function guardarPreciosToma() {
 
 /* ============ 4.5 CHEQUEO DE ANAQUEL (DataCheck) ============
    Módulo aparte de la toma de precios: por cliente y fecha, el asesor revisa
-   los SKU SURA marca por marca (Hay / Poco / Agotado, motivo, unidades en
-   anaquel y precio opcional), marca la ejecución visual por marca (exhibidor,
+   los SKU SURA marca por marca (Hay / Poco / Agotado, motivo y unidades en
+   anaquel), marca la ejecución visual por marca (exhibidor,
    precio visible) y puede adjuntar una foto general.
    - Local (offline-first): visitas en "datacheck_sura_anaquel_v1" indexadas por
      clienteCodigo_fecha y cola en "datacheck_sura_anaquel_queue_v1". La foto va
@@ -1385,7 +1385,7 @@ const AnaquelModule = {
     cont.innerHTML = html;
   },
 
-  item(p) { return this.visitaActual.items[this.claveSku(p)] || { status: "", unidades: 0, precioUsd: null, motivo: "" }; },
+  item(p) { return this.visitaActual.items[this.claveSku(p)] || { status: "", unidades: 0, motivo: "" }; },
 
   htmlTarjeta(p, i) {
     const it = this.item(p);
@@ -1423,10 +1423,6 @@ const AnaquelModule = {
               <button type="button" onclick="AnaquelModule.chgUnidades(${i}, 1)" ${agotado ? "disabled" : ""} class="px-3 py-1.5 text-sm font-black text-gray-700 hover:bg-gray-100">+</button>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <label class="text-xs font-bold text-gray-500">Precio $ USD</label>
-            <input type="text" inputmode="numeric" autocomplete="off" placeholder="Opcional" value="${it.precioUsd ? Number(it.precioUsd).toFixed(2) : ""}" onkeydown="manejarTeclaPrecioATM(event)" onpaste="manejarPegadoPrecioATM(event)" oninput="AnaquelModule.setPrecio(${i}, this)" class="w-24 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-blue-500">
-          </div>
         </div>
       </div>`;
   },
@@ -1444,14 +1440,14 @@ const AnaquelModule = {
   asegurarItem(p) {
     const k = this.claveSku(p);
     if (!this.visitaActual.items[k]) {
-      this.visitaActual.items[k] = { producto: p.producto, marca: this.marcaDe(p), linea: p.sublinea || "", categoria: p.categoria || "", status: "", unidades: 0, precioUsd: null, motivo: "" };
+      this.visitaActual.items[k] = { producto: p.producto, marca: this.marcaDe(p), linea: p.sublinea || "", categoria: p.categoria || "", status: "", unidades: 0, motivo: "" };
     }
     return this.visitaActual.items[k];
   },
 
   limpiarItemSiVacio(p) {
     const k = this.claveSku(p), it = this.visitaActual.items[k];
-    if (it && !it.status && !it.unidades && !it.precioUsd) delete this.visitaActual.items[k];
+    if (it && !it.status && !it.unidades) delete this.visitaActual.items[k];
   },
 
   setStatus(i, st) {
@@ -1500,14 +1496,6 @@ const AnaquelModule = {
       const tarjeta = input.closest(".tarjeta-sku");
       tarjeta.querySelectorAll(".grid button")[0].className = "py-2 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-sm";
     }
-  },
-
-  setPrecio(i, input) {
-    const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
-    const v = precioDeInput(input);
-    it.precioUsd = v > 0 ? v : null;
-    this.limpiarItemSiVacio(p);
-    this.persistir();
   },
 
   /* ---------- Foto (1 por visita, comprimida) ---------- */
@@ -1779,7 +1767,7 @@ function filasExcelChequeos() {
       "Canal": v.canal, "Región": v.region, "Estado": v.estadoGeo, "Ciudad": v.ciudad,
       "Categoría": it.categoria || "", "Línea": it.linea || "", "Marca": it.marca, "Código SURA": codigo, "Producto": it.producto,
       "Disponibilidad": ESTADOS_SKU[it.status] || it.status, "Motivo": it.motivo || "",
-      "Unidades en anaquel": Number(it.unidades) || 0, "Precio ($)": it.precioUsd || "",
+      "Unidades en anaquel": Number(it.unidades) || 0,
       "Exhibidor presente (marca)": flags.exhibidor ? "Sí" : "No", "Precio visible (marca)": flags.precioVisible ? "Sí" : "No",
       "Foto": v.tieneFoto ? "Sí" : "No", "Estado del chequeo": v.estado === "COMPLETADO" ? "Completado" : "Borrador",
     });
