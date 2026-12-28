@@ -1246,8 +1246,11 @@ const claveFotoAnaquel = (visitKey) => `datacheck_foto_${visitKey}`;
 
 const AnaquelModule = {
   visitaActual: null,
-  marcaActiva: "",
-  skusEnPantalla: [], // índice -> sku, para los onclick
+  vista: "MARCA",        // "MARCA" (Marca › Sublínea › SKU) o "SUBLINEA" (Sublínea › SKU)
+  marcaActiva: null,
+  sublineaActiva: null,
+  gruposEnPantalla: [],  // índice -> { marca } o { sublinea }, para los onclick
+  skusEnPantalla: [],    // índice -> sku, para los onclick
 
   /* ---------- Datos base ---------- */
   // SKU del chequeo: el Catálogo SURA (query de artículos); si este teléfono no lo
@@ -1307,8 +1310,8 @@ const AnaquelModule = {
       tieneFoto: false,
       marcas: {}, items: {},
     };
-    const marcas = this.marcas();
-    if (!marcas.includes(this.marcaActiva)) this.marcaActiva = marcas[0] || "";
+    this.marcaActiva = null;
+    this.sublineaActiva = null;
     document.getElementById("an-buscar").value = "";
     document.getElementById("an-cliente-nombre").textContent = clienteActual.nombre;
     document.getElementById("an-cliente-meta").textContent = `${clienteActual.cod} · ${clienteActual.ciudad || clienteActual.region} · ${clienteActual.fecha}`;
@@ -1318,43 +1321,146 @@ const AnaquelModule = {
     goToScreen(7);
   },
 
-  /* ---------- Pantalla ---------- */
+  /* ---------- Pantalla: navegación Marca › Sublínea › SKU (o Sublínea › SKU) ---------- */
   render() {
-    this.renderTabs();
-    this.renderFlagsMarca();
-    this.renderSkus();
+    this.renderNavegacion();
     this.renderCierre();
     this.pintarBarraSync();
   },
 
-  renderTabs() {
-    const v = this.visitaActual;
-    document.getElementById("an-tabs-marcas").innerHTML = this.marcas().map((m, i) => {
-      const skusMarca = this.skus().filter(p => this.marcaDe(p) === m);
-      const hechos = skusMarca.filter(p => (v.items[this.claveSku(p)] || {}).status).length;
-      const activa = m === this.marcaActiva && !this.hayBusqueda();
-      return `<button type="button" onclick="AnaquelModule.setMarca(${i})" class="flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition ${activa ? "bg-blue-600 text-white border-blue-600 shadow" : "bg-white text-slate-700 border-gray-200 hover:bg-gray-50"}">
-        ${escHtml(m)} <span class="${activa ? "text-blue-100" : "text-gray-400"} font-medium">${hechos}/${skusMarca.length}</span>
-      </button>`;
-    }).join("");
-  },
-
-  setMarca(i) {
-    this.marcaActiva = this.marcas()[i];
-    document.getElementById("an-buscar").value = "";
-    this.renderTabs();
-    this.renderFlagsMarca();
-    this.renderSkus();
-    document.getElementById("an-tabs-marcas").scrollIntoView({ behavior: "smooth", block: "nearest" });
-  },
-
   hayBusqueda() { return !!document.getElementById("an-buscar").value.trim(); },
-  onBuscar() { this.renderTabs(); this.renderFlagsMarca(); this.renderSkus(); },
+  onBuscar() { this.renderNavegacion(); },
 
+  lineaDe(p) { return (p.sublinea || "SIN LÍNEA").toString().trim(); },
+  progreso(lista) {
+    const items = this.visitaActual.items;
+    return { hechos: lista.filter(p => (items[this.claveSku(p)] || {}).status).length, total: lista.length };
+  },
+  estadoGrupo({ hechos, total }) {
+    if (!hechos) return { texto: "Sin empezar", clase: "text-amber-500", completo: false };
+    if (hechos >= total) return { texto: "Completa", clase: "text-emerald-600", completo: true };
+    return { texto: `${hechos} de ${total}`, clase: "text-blue-600", completo: false };
+  },
+  // SKU del nivel abierto (sin búsqueda): marca y/o sublínea elegidas.
+  skusDelNivel() {
+    return this.skus().filter(p =>
+      (this.vista !== "MARCA" || this.marcaDe(p) === this.marcaActiva) && this.lineaDe(p) === this.sublineaActiva);
+  },
+  enHoja() { return this.hayBusqueda() || !!this.sublineaActiva; },
+
+  setVista(vista) {
+    if (this.vista === vista && !this.marcaActiva && !this.sublineaActiva) return;
+    this.vista = vista;
+    this.marcaActiva = null;
+    this.sublineaActiva = null;
+    document.getElementById("an-buscar").value = "";
+    this.renderNavegacion();
+  },
+
+  abrirGrupo(i) {
+    const g = this.gruposEnPantalla[i];
+    if (g.marca) this.marcaActiva = g.marca;
+    if (g.sublinea) this.sublineaActiva = g.sublinea;
+    this.renderNavegacion();
+    document.getElementById("an-segmento").scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+
+  subirNivel() {
+    if (this.sublineaActiva) this.sublineaActiva = null;
+    else this.marcaActiva = null;
+    this.renderNavegacion();
+  },
+
+  renderNavegacion() {
+    const busca = this.hayBusqueda();
+    const pintarSeg = (id, activo) => {
+      document.getElementById(id).className = `flex-1 py-2.5 rounded-xl text-sm font-medium transition ${activo ? "bg-blue-600 text-white shadow" : "text-gray-700 hover:bg-gray-50"}`;
+    };
+    pintarSeg("an-vista-marca", this.vista === "MARCA");
+    pintarSeg("an-vista-sublinea", this.vista === "SUBLINEA");
+    document.getElementById("an-segmento").classList.toggle("hidden", busca);
+
+    this.renderMigas();
+    this.renderFlagsMarca();
+
+    const hoja = this.enHoja();
+    document.getElementById("an-lista-grupos").classList.toggle("hidden", hoja);
+    document.getElementById("an-lista-skus").classList.toggle("hidden", !hoja);
+    if (hoja) this.renderSkus();
+    else this.renderGrupos();
+  },
+
+  // Encabezado del nivel abierto, con flecha para subir un nivel y su avance.
+  renderMigas() {
+    const caja = document.getElementById("an-migas");
+    const abierto = !this.hayBusqueda() && (this.marcaActiva || this.sublineaActiva);
+    caja.classList.toggle("hidden", !abierto);
+    if (!abierto) return;
+    const lista = this.sublineaActiva ? this.skusDelNivel() : this.skus().filter(p => this.marcaDe(p) === this.marcaActiva);
+    const est = this.estadoGrupo(this.progreso(lista));
+    const titulo = this.sublineaActiva ? nombreLegible(this.sublineaActiva) : this.marcaActiva;
+    const arriba = this.sublineaActiva && this.marcaActiva ? this.marcaActiva : (this.vista === "MARCA" ? "Marcas" : "Sublíneas");
+    caja.innerHTML = `
+      <button type="button" onclick="AnaquelModule.subirNivel()" class="w-10 h-10 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-900 transition flex-shrink-0" title="Volver"><i class="fa-solid fa-arrow-left"></i></button>
+      <div class="min-w-0 flex-1">
+        <p class="text-[11px] text-gray-500 truncate">${escHtml(arriba)}</p>
+        <h3 class="font-medium text-gray-900 leading-tight truncate">${escHtml(titulo)}</h3>
+      </div>
+      <span class="flex items-center gap-1.5 flex-shrink-0 text-xs font-medium ${est.clase}">${est.completo ? '<i class="fa-solid fa-circle-check"></i>' : ""}${est.texto}</span>`;
+  },
+
+  // Filas al estilo de Price check (marcas o sublíneas), con su avance.
+  htmlFilas(filas) {
+    filas.sort((a, b) => a.est.completo - b.est.completo); // las completas bajan al final
+    return `<div class="bg-white rounded-2xl shadow-sm divide-y divide-gray-100 overflow-hidden">` + filas.map(f => {
+      const i = this.gruposEnPantalla.push(f.ref) - 1;
+      return `<button type="button" onclick="AnaquelModule.abrirGrupo(${i})" class="w-full text-left flex items-center justify-between gap-3 px-4 py-3.5 transition ${f.est.completo ? "bg-emerald-50 ring-2 ring-inset ring-emerald-600 rounded-2xl" : "hover:bg-gray-50"}">
+        <span class="min-w-0"><span class="block font-medium text-[15px] text-gray-900">${escHtml(f.nombre)}</span><span class="block text-xs text-gray-500 mt-0.5">${escHtml(f.detalle)}</span></span>
+        <span class="flex items-center gap-2 flex-shrink-0 text-xs font-medium ${f.est.clase}">${f.est.completo ? '<i class="fa-solid fa-circle-check"></i>' : ""}${f.est.texto}<i class="fa-solid fa-chevron-right text-gray-300 text-[10px]"></i></span>
+      </button>`;
+    }).join("") + `</div>`;
+  },
+
+  renderGrupos() {
+    this.gruposEnPantalla = [];
+    const cont = document.getElementById("an-lista-grupos");
+    const todos = this.skus();
+    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    const filaSublinea = (linea, lista, ref) => ({ nombre: nombreLegible(linea), detalle: plural(lista.length, "producto"), est: this.estadoGrupo(this.progreso(lista)), ref });
+    const agrupar = (lista, fn) => lista.reduce((m, p) => { const k = fn(p); (m[k] = m[k] || []).push(p); return m; }, {});
+    const ordenar = (obj) => Object.keys(obj).sort((a, b) => a.localeCompare(b, "es"));
+    let html = "";
+
+    if (this.vista === "MARCA" && !this.marcaActiva) {
+      const porMarca = agrupar(todos, p => this.marcaDe(p));
+      const filas = ordenar(porMarca).map(m => {
+        const lista = porMarca[m];
+        const nSub = new Set(lista.map(p => this.lineaDe(p))).size;
+        return { nombre: m, detalle: `${plural(lista.length, "producto")} · ${plural(nSub, "sublínea")}`, est: this.estadoGrupo(this.progreso(lista)), ref: { marca: m } };
+      });
+      html = `<p class="px-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400">Marcas SURA</p>` + this.htmlFilas(filas);
+    } else if (this.vista === "MARCA") {
+      const porLinea = agrupar(todos.filter(p => this.marcaDe(p) === this.marcaActiva), p => this.lineaDe(p));
+      html = `<p class="px-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400">Sublíneas de ${escHtml(this.marcaActiva)}</p>` +
+        this.htmlFilas(ordenar(porLinea).map(l => filaSublinea(l, porLinea[l], { sublinea: l })));
+    } else {
+      const porCat = agrupar(todos, p => (p.categoria || "GENERAL").toString().trim().toUpperCase());
+      html = ordenar(porCat).map(cat => {
+        const porLinea = agrupar(porCat[cat], p => this.lineaDe(p));
+        return `<div class="space-y-1.5"><p class="px-1 text-[10px] font-medium uppercase tracking-wider text-gray-400">${escHtml(cat)}</p>` +
+          this.htmlFilas(ordenar(porLinea).map(l => filaSublinea(l, porLinea[l], { sublinea: l }))) + `</div>`;
+      }).join("");
+    }
+    cont.innerHTML = html || `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">No hay productos SURA para revisar.</div>`;
+  },
+
+  // Exhibidor / Precio visible se marcan por marca: se ven al estar dentro de una marca.
   renderFlagsMarca() {
     const caja = document.getElementById("an-flags-marca");
-    caja.classList.toggle("hidden", this.hayBusqueda());
-    document.getElementById("an-marca-label").textContent = this.marcaActiva ? `· ${this.marcaActiva}` : "";
+    const ver = !this.hayBusqueda() && this.vista === "MARCA" && !!this.marcaActiva;
+    caja.classList.toggle("hidden", !ver);
+    if (!ver) return;
+    document.getElementById("an-marca-label").textContent = `· ${this.marcaActiva}`;
     const flags = this.visitaActual.marcas[this.marcaActiva] || {};
     const pintar = (id, activo) => {
       document.getElementById(id).className = `px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5 ${activo ? "bg-emerald-50 text-emerald-700 border-emerald-300" : "bg-gray-50 text-gray-500 border-gray-200"}`;
@@ -1374,27 +1480,30 @@ const AnaquelModule = {
 
   skusAMostrar() {
     const q = document.getElementById("an-buscar").value.trim();
-    if (!q) return this.skus().filter(p => this.marcaDe(p) === this.marcaActiva);
+    if (!q) return this.skusDelNivel();
     const nq = normTxt(q), cb = claveBarras(q);
     return this.skus().filter(p => normTxt(p.producto).includes(nq) || normTxt(p.marca).includes(nq) || String(p.codigo || "") === q
       || (cb.length >= 6 && p.barrasUnidad && claveBarras(p.barrasUnidad) === cb)).slice(0, 60);
   },
 
   renderSkus() {
+    const busca = this.hayBusqueda();
+    // En "Por sublínea" (y en la búsqueda) se separa por marca; dentro de una marca, ya está todo junto.
+    const grupoDe = (p) => busca ? `${this.marcaDe(p)} · ${nombreLegible(this.lineaDe(p))}` : (this.vista === "SUBLINEA" ? this.marcaDe(p) : "");
     const lista = this.skusAMostrar()
-      .sort((a, b) => (a.sublinea || "").localeCompare(b.sublinea || "", "es") || a.producto.localeCompare(b.producto, "es"));
+      .sort((a, b) => grupoDe(a).localeCompare(grupoDe(b), "es") || a.producto.localeCompare(b.producto, "es"));
     this.skusEnPantalla = lista;
     const cont = document.getElementById("an-lista-skus");
     if (!lista.length) {
-      cont.innerHTML = `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">${this.hayBusqueda() ? "No se encontró ese producto SURA." : "No hay productos para esta marca."}</div>`;
+      cont.innerHTML = `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">${busca ? "No se encontró ese producto SURA." : "No hay productos en esta sublínea."}</div>`;
       return;
     }
-    let html = "", lineaActual = null;
+    let html = "", grupoActual = null;
     lista.forEach((p, i) => {
-      const linea = p.sublinea || "";
-      if (linea !== lineaActual) { // agrupa por Línea para que las marcas largas se lean mejor
-        html += `<p class="px-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-gray-400">${escHtml(linea || "Sin línea")}</p>`;
-        lineaActual = linea;
+      const g = grupoDe(p);
+      if (g && g !== grupoActual) {
+        html += `<p class="px-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-gray-400">${escHtml(g)}</p>`;
+        grupoActual = g;
       }
       html += this.htmlTarjeta(p, i);
     });
@@ -1474,7 +1583,7 @@ const AnaquelModule = {
     this.limpiarItemSiVacio(p);
     this.persistir();
     this.repintarTarjeta(i);
-    this.renderTabs();
+    this.renderMigas();
     this.renderCierre();
   },
 
@@ -1494,7 +1603,7 @@ const AnaquelModule = {
     if (cambiaEstado) it.status = "HAY";
     this.limpiarItemSiVacio(p);
     this.persistir();
-    if (cambiaEstado) { this.renderTabs(); }
+    if (cambiaEstado) this.renderMigas();
     this.renderCierre();
     return { it, cambiaEstado };
   },
@@ -1666,9 +1775,11 @@ const AnaquelModule = {
     }
     const p = enCatalogo.p;
     cerrarEscaner();
-    this.marcaActiva = this.marcaDe(p);
+    // Abre la sublínea del producto escaneado (dentro de su marca en la vista "Por marca").
+    this.marcaActiva = this.vista === "MARCA" ? this.marcaDe(p) : null;
+    this.sublineaActiva = this.lineaDe(p);
     document.getElementById("an-buscar").value = "";
-    this.renderTabs(); this.renderFlagsMarca(); this.renderSkus();
+    this.renderNavegacion();
     const tarjeta = document.querySelector(`#an-lista-skus .tarjeta-sku[data-clave="${CSS.escape(this.claveSku(p))}"]`);
     if (tarjeta) {
       setTimeout(() => tarjeta.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
