@@ -451,12 +451,8 @@
           <button type="button" onclick="abrirEscaner()" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition" title="Escanear código de barras"><i class="fa-solid fa-barcode"></i></button>
         </div>
 
-        <!-- Recorrido: Por marca (Marca › Sublínea) o Por sublínea -->
-        <div id="an-segmento" class="bg-white rounded-2xl shadow-sm p-1 flex gap-1 scroll-mt-20">
-          <button type="button" id="an-vista-marca" onclick="AnaquelModule.setVista('MARCA')" class="flex-1 py-2.5 rounded-xl text-sm font-medium transition">Por marca</button>
-          <button type="button" id="an-vista-sublinea" onclick="AnaquelModule.setVista('SUBLINEA')" class="flex-1 py-2.5 rounded-xl text-sm font-medium transition">Por sublínea</button>
-        </div>
-        <div id="an-migas" class="hidden bg-white rounded-2xl shadow-sm px-3 py-2.5 flex items-center gap-3"></div>
+        <!-- Sublínea abierta (marca › sublínea) -->
+        <div id="an-migas" class="hidden bg-white rounded-2xl shadow-sm px-3 py-2.5 flex items-center gap-3 scroll-mt-20"></div>
 
         <!-- Ejecución visual por marca -->
         <div id="an-flags-marca" class="bg-white rounded-2xl shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -467,7 +463,7 @@
           </div>
         </div>
 
-        <!-- Marcas o sublíneas (con su avance) -->
+        <!-- Sublíneas agrupadas por marca (con su avance) -->
         <div id="an-lista-grupos" class="space-y-4"></div>
 
         <!-- SKU de la sublínea abierta o de la búsqueda -->

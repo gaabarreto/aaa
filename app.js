@@ -1249,10 +1249,9 @@ const claveFotoAnaquel = (visitKey) => `datacheck_foto_${visitKey}`;
 
 const AnaquelModule = {
   visitaActual: null,
-  vista: "MARCA",        // "MARCA" (Marca › Sublínea › SKU) o "SUBLINEA" (Sublínea › SKU)
-  marcaActiva: null,
+  marcaActiva: null,     // sublínea abierta: marca + sublínea (null = lista de sublíneas)
   sublineaActiva: null,
-  gruposEnPantalla: [],  // índice -> { marca } o { sublinea }, para los onclick
+  gruposEnPantalla: [],  // índice -> { marca, sublinea }, para los onclick
   skusEnPantalla: [],    // índice -> sku, para los onclick
 
   /* ---------- Datos base ---------- */
@@ -1324,7 +1323,7 @@ const AnaquelModule = {
     goToScreen(7);
   },
 
-  /* ---------- Pantalla: navegación Marca › Sublínea › SKU (o Sublínea › SKU) ---------- */
+  /* ---------- Pantalla: sublíneas agrupadas por marca › SKU ---------- */
   render() {
     this.renderNavegacion();
     this.renderCierre();
@@ -1352,26 +1351,25 @@ const AnaquelModule = {
   },
   // SKU del nivel abierto (sin búsqueda): marca y/o sublínea elegidas.
   skusDelNivel() {
-    return this.skus().filter(p =>
-      (this.vista !== "MARCA" || this.marcaDe(p) === this.marcaActiva) && this.lineaDe(p) === this.sublineaActiva);
+    return this.skus().filter(p => this.marcaDe(p) === this.marcaActiva && this.lineaDe(p) === this.sublineaActiva);
+  },
+
+  // Posición de una sublínea según el orden interno de Administración (el de Price check);
+  // las que no están en ese orden van al final, alfabéticas.
+  ordenSublineas(lineas) {
+    const orden = [];
+    obtenerCategoriasOrdenadas().forEach(cat => obtenerSublineasOrdenadas(cat).forEach(sub => orden.push(normTxt(sub))));
+    const pos = (l) => { const i = orden.indexOf(normTxt(l)); return i < 0 ? Infinity : i; };
+    return [...lineas].sort((a, b) => pos(a) - pos(b) || a.localeCompare(b, "es"));
   },
   enHoja() { return this.hayBusqueda() || !!this.sublineaActiva; },
 
-  setVista(vista) {
-    if (this.vista === vista && !this.marcaActiva && !this.sublineaActiva) return;
-    this.vista = vista;
-    this.marcaActiva = null;
-    this.sublineaActiva = null;
-    document.getElementById("an-buscar").value = "";
-    this.renderNavegacion();
-  },
-
   abrirGrupo(i) {
     const g = this.gruposEnPantalla[i];
-    if (g.marca) this.marcaActiva = g.marca;
-    if (g.sublinea) this.sublineaActiva = g.sublinea;
+    this.marcaActiva = g.marca;
+    this.sublineaActiva = g.sublinea;
     this.renderNavegacion();
-    document.getElementById("an-segmento").scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("an-migas").scrollIntoView({ behavior: "smooth", block: "start" });
   },
 
   // La X del buscador: quita solo la búsqueda y deja al asesor en el nivel donde estaba.
@@ -1388,20 +1386,10 @@ const AnaquelModule = {
     this.renderNavegacion();
   },
 
-  subirNivel() {
-    if (this.sublineaActiva) this.sublineaActiva = null;
-    else this.marcaActiva = null;
-    this.renderNavegacion();
-  },
+  subirNivel() { this.quitarFiltros(); },
 
   renderNavegacion() {
     const busca = this.hayBusqueda();
-    const pintarSeg = (id, activo) => {
-      document.getElementById(id).className = `flex-1 py-2.5 rounded-xl text-sm font-medium transition ${activo ? "bg-blue-600 text-white shadow" : "text-gray-700 hover:bg-gray-50"}`;
-    };
-    pintarSeg("an-vista-marca", this.vista === "MARCA");
-    pintarSeg("an-vista-sublinea", this.vista === "SUBLINEA");
-    document.getElementById("an-segmento").classList.toggle("hidden", busca);
     document.getElementById("an-buscar-limpiar").classList.toggle("hidden", !busca);
 
     this.renderMigas();
@@ -1417,13 +1405,12 @@ const AnaquelModule = {
   // Encabezado del nivel abierto, con flecha para subir un nivel y su avance.
   renderMigas() {
     const caja = document.getElementById("an-migas");
-    const abierto = !this.hayBusqueda() && (this.marcaActiva || this.sublineaActiva);
+    const abierto = !this.hayBusqueda() && !!this.sublineaActiva;
     caja.classList.toggle("hidden", !abierto);
     if (!abierto) return;
-    const lista = this.sublineaActiva ? this.skusDelNivel() : this.skus().filter(p => this.marcaDe(p) === this.marcaActiva);
-    const est = this.estadoGrupo(this.progreso(lista));
-    const titulo = this.sublineaActiva ? nombreLegible(this.sublineaActiva) : this.marcaActiva;
-    const arriba = this.sublineaActiva && this.marcaActiva ? this.marcaActiva : (this.vista === "MARCA" ? "Marcas" : "Sublíneas");
+    const est = this.estadoGrupo(this.progreso(this.skusDelNivel()));
+    const titulo = nombreLegible(this.sublineaActiva);
+    const arriba = this.marcaActiva;
     caja.innerHTML = `
       <button type="button" onclick="AnaquelModule.subirNivel()" class="w-10 h-10 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-900 transition flex-shrink-0" title="Volver"><i class="fa-solid fa-arrow-left"></i></button>
       <div class="min-w-0 flex-1">
@@ -1448,43 +1435,31 @@ const AnaquelModule = {
     }).join("") + `</div>`;
   },
 
+  // Lista principal: sublíneas, bajo el nombre de cada marca (ADI › sus sublíneas...).
   renderGrupos() {
     this.gruposEnPantalla = [];
     const cont = document.getElementById("an-lista-grupos");
-    const todos = this.skus();
-    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
-    const filaSublinea = (linea, lista, ref) => ({ nombre: nombreLegible(linea), detalle: plural(lista.length, "producto"), est: this.estadoGrupo(this.progreso(lista)), ref });
+    const plural = (n, t) => `${n} ${t}${n === 1 ? "" : "s"}`;
     const agrupar = (lista, fn) => lista.reduce((m, p) => { const k = fn(p); (m[k] = m[k] || []).push(p); return m; }, {});
-    const ordenar = (obj) => Object.keys(obj).sort((a, b) => a.localeCompare(b, "es"));
-    let html = "";
-
-    if (this.vista === "MARCA" && !this.marcaActiva) {
-      const porMarca = agrupar(todos, p => this.marcaDe(p));
-      const filas = ordenar(porMarca).map(m => {
-        const lista = porMarca[m];
-        const nSub = new Set(lista.map(p => this.lineaDe(p))).size;
-        return { nombre: m, detalle: `${plural(lista.length, "producto")} · ${plural(nSub, "sublínea")}`, est: this.estadoGrupo(this.progreso(lista)), ref: { marca: m } };
-      });
-      html = `<p class="px-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400">Marcas SURA</p>` + this.htmlFilas(filas);
-    } else if (this.vista === "MARCA") {
-      const porLinea = agrupar(todos.filter(p => this.marcaDe(p) === this.marcaActiva), p => this.lineaDe(p));
-      html = `<p class="px-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400">Sublíneas de ${escHtml(this.marcaActiva)}</p>` +
-        this.htmlFilas(ordenar(porLinea).map(l => filaSublinea(l, porLinea[l], { sublinea: l })));
-    } else {
-      const porCat = agrupar(todos, p => (p.categoria || "GENERAL").toString().trim().toUpperCase());
-      html = ordenar(porCat).map(cat => {
-        const porLinea = agrupar(porCat[cat], p => this.lineaDe(p));
-        return `<div class="space-y-1.5"><p class="px-1 text-[10px] font-medium uppercase tracking-wider text-gray-400">${escHtml(cat)}</p>` +
-          this.htmlFilas(ordenar(porLinea).map(l => filaSublinea(l, porLinea[l], { sublinea: l }))) + `</div>`;
-      }).join("");
-    }
+    const porMarca = agrupar(this.skus(), p => this.marcaDe(p));
+    const html = Object.keys(porMarca).sort((a, b) => a.localeCompare(b, "es")).map(marca => {
+      const porLinea = agrupar(porMarca[marca], p => this.lineaDe(p));
+      const pm = this.progreso(porMarca[marca]);
+      const filas = this.ordenSublineas(Object.keys(porLinea)).map(l => ({
+        nombre: nombreLegible(l), detalle: plural(porLinea[l].length, "producto"),
+        est: this.estadoGrupo(this.progreso(porLinea[l])), ref: { marca, sublinea: l },
+      }));
+      return `<div class="space-y-1.5">
+        <div class="flex items-center justify-between px-1"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-700">${escHtml(marca)}</p><span class="text-[11px] text-gray-400">${pm.hechos}/${pm.total}</span></div>
+        ${this.htmlFilas(filas)}</div>`;
+    }).join("");
     cont.innerHTML = html || `<div class="bg-white rounded-2xl shadow-sm py-8 px-4 text-center text-xs text-gray-400">No hay productos SURA para revisar.</div>`;
   },
 
   // Exhibidor / Precio visible se marcan por marca: se ven al estar dentro de una marca.
   renderFlagsMarca() {
     const caja = document.getElementById("an-flags-marca");
-    const ver = !this.hayBusqueda() && this.vista === "MARCA" && !!this.marcaActiva;
+    const ver = !this.hayBusqueda() && !!this.sublineaActiva;
     caja.classList.toggle("hidden", !ver);
     if (!ver) return;
     document.getElementById("an-marca-label").textContent = `· ${this.marcaActiva}`;
@@ -1515,8 +1490,8 @@ const AnaquelModule = {
 
   renderSkus() {
     const busca = this.hayBusqueda();
-    // En "Por sublínea" (y en la búsqueda) se separa por marca; dentro de una marca, ya está todo junto.
-    const grupoDe = (p) => busca ? `${this.marcaDe(p)} · ${nombreLegible(this.lineaDe(p))}` : (this.vista === "SUBLINEA" ? this.marcaDe(p) : "");
+    // En la búsqueda se separa por marca y sublínea; dentro de una sublínea ya está todo junto.
+    const grupoDe = (p) => busca ? `${this.marcaDe(p)} · ${nombreLegible(this.lineaDe(p))}` : "";
     const lista = this.skusAMostrar()
       .sort((a, b) => grupoDe(a).localeCompare(grupoDe(b), "es") || a.producto.localeCompare(b.producto, "es"));
     this.skusEnPantalla = lista;
@@ -1821,8 +1796,8 @@ const AnaquelModule = {
     }
     const p = enCatalogo.p;
     cerrarEscaner();
-    // Abre la sublínea del producto escaneado (dentro de su marca en la vista "Por marca").
-    this.marcaActiva = this.vista === "MARCA" ? this.marcaDe(p) : null;
+    // Abre la sublínea del producto escaneado, dentro de su marca.
+    this.marcaActiva = this.marcaDe(p);
     this.sublineaActiva = this.lineaDe(p);
     document.getElementById("an-buscar").value = "";
     this.renderNavegacion();
