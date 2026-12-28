@@ -554,6 +554,68 @@
             <div class="relative h-64 w-full"><canvas id="chart-anaquel-motivos"></canvas></div>
           </div>
         </div>
+
+        <!-- 1) Disponibilidad por sublínea y marca -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+          <div>
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-table-cells text-blue-600"></i><span>Disponibilidad por Sublínea y Marca</span></h4>
+            <p class="text-[11px] text-gray-500 mt-0.5">SKU revisados en todas las visitas filtradas. Las sublíneas con peor disponibilidad salen arriba. <span class="text-emerald-700 font-bold">≥ 90%</span> · <span class="text-amber-700 font-bold">70–89%</span> · <span class="text-rose-600 font-bold">&lt; 70%</span></p>
+          </div>
+          <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Marca › Sublínea</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Revisados</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Hay</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Poco</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Agotado</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">% Disponible</th></tr></thead>
+              <tbody id="tabla-anaquel-sublineas" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 2) Clientes con más quiebres -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+          <div>
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-store-slash text-rose-500"></i><span>Top 10 Clientes con más Quiebres</span></h4>
+            <p class="text-[11px] text-gray-500 mt-0.5">Ordenados por cantidad de SKU «Agotado» y luego «Poco», con el motivo que más se repite.</p>
+          </div>
+          <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">#</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Cliente</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Visitas</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Agotado</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Poco</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">% Disponible</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Motivo principal</th></tr></thead>
+              <tbody id="tabla-anaquel-clientes" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 3) Quiebres repetidos -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+            <div>
+              <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-rotate-right text-rose-500"></i><span>Quiebres Repetidos</span></h4>
+              <p class="text-[11px] text-gray-500 mt-0.5">El mismo producto «Agotado» en el mismo cliente en 2 o más revisiones seguidas: problema de pedido o de reposición, no casualidad.</p>
+            </div>
+            <span id="anaquel-repetidos-total" class="text-[11px] font-bold text-rose-600 whitespace-nowrap"></span>
+          </div>
+          <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Cliente</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Producto</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Veces seguidas</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Período</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Último motivo</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Estado actual</th></tr></thead>
+              <tbody id="tabla-anaquel-repetidos" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4) Ejecución visual por marca -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+          <div>
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-layer-group text-blue-600"></i><span>Ejecución Visual por Marca</span></h4>
+            <p class="text-[11px] text-gray-500 mt-0.5">% de visitas con «Exhibidor presente» y «Precio visible», sobre las visitas en que se revisó esa marca.</p>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <div class="relative h-64 w-full"><canvas id="chart-anaquel-ejecucion"></canvas></div>
+            <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Marca</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Visitas</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Exhibidor</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Precio visible</th></tr></thead>
+              <tbody id="tabla-anaquel-ejecucion" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+          </div>
+        </div>
       </div>
 
       <!-- PRECIOS -->

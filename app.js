@@ -1867,6 +1867,11 @@ function renderAnaliticaAnaquel() {
   document.getElementById("kpi-prom-unidades").textContent = total ? (sumaUnidades / total).toFixed(1) : "0.0";
   document.getElementById("kpi-visitas").textContent = visitas.filter(v => Object.values(v.items || {}).some(it => it.status)).length;
 
+  renderTablaDisponibilidadSublinea(visitas);
+  renderTablaClientesQuiebres(visitas);
+  renderTablaQuiebresRepetidos(visitas);
+  renderEjecucionVisual(visitas);
+
   if (typeof Chart === "undefined") return;
   const marcas = Object.keys(porMarca).sort((a, b) => a.localeCompare(b, "es"));
   if (chartAnaquelMarcas) chartAnaquelMarcas.destroy();
@@ -1891,6 +1896,150 @@ function renderAnaliticaAnaquel() {
       datasets: [{ data: motivos.length ? motivos.map(m => porMotivo[m]) : [1], backgroundColor: motivos.length ? ["#f43f5e", "#e0a93a", "#2b59e0"] : ["#e3e1ea"] }],
     },
     options: { responsive: true, maintainAspectRatio: false },
+  });
+}
+
+/* ---------- Analytics del chequeo: tablas de detalle ---------- */
+const TD_ANAQUEL = "px-3 py-2 align-top";
+const pctDisponible = (c) => c.total ? Math.round((c.HAY + c.POCO) / c.total * 100) : 0;
+// Verde ≥ 90%, ámbar 70–89%, rojo < 70%.
+const chipDisponible = (pct) => `<span class="inline-block min-w-[3.25rem] text-center px-2 py-0.5 rounded-full text-[11px] font-black ${pct >= 90 ? "bg-emerald-100 text-emerald-800" : pct >= 70 ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-700"}">${pct}%</span>`;
+const motivoPrincipal = (conteo) => { const e = Object.entries(conteo).sort((a, b) => b[1] - a[1])[0]; return e ? `${e[0]} (${e[1]})` : "—"; };
+const sinDatosAnaquel = (cols) => `<tr><td colspan="${cols}" class="px-3 py-6 text-center text-xs text-gray-400">Sin chequeos para estos filtros.</td></tr>`;
+
+// 1) Disponibilidad por marca › sublínea: lo peor arriba.
+function renderTablaDisponibilidadSublinea(visitas) {
+  const g = {};
+  visitas.forEach(v => Object.values(v.items || {}).forEach(it => {
+    if (!it.status) return;
+    const k = `${it.marca || "SIN MARCA"}|${it.linea || "SIN LÍNEA"}`;
+    g[k] = g[k] || { marca: it.marca || "SIN MARCA", linea: it.linea || "SIN LÍNEA", HAY: 0, POCO: 0, AGOTADO: 0, total: 0 };
+    g[k][it.status]++; g[k].total++;
+  }));
+  const filas = Object.values(g).map(c => ({ ...c, pct: pctDisponible(c) }))
+    .sort((a, b) => a.pct - b.pct || b.AGOTADO - a.AGOTADO || a.marca.localeCompare(b.marca, "es"));
+  document.getElementById("tabla-anaquel-sublineas").innerHTML = filas.length ? filas.map(c => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL}"><span class="block text-[10px] font-bold text-blue-600">${escHtml(c.marca)}</span><span class="font-medium text-gray-900">${escHtml(nombreLegible(c.linea))}</span></td>
+      <td class="${TD_ANAQUEL} text-right">${c.total}</td>
+      <td class="${TD_ANAQUEL} text-right text-emerald-700">${c.HAY}</td>
+      <td class="${TD_ANAQUEL} text-right text-amber-700">${c.POCO}</td>
+      <td class="${TD_ANAQUEL} text-right text-rose-600 font-bold">${c.AGOTADO}</td>
+      <td class="${TD_ANAQUEL} text-right">${chipDisponible(c.pct)}</td>
+    </tr>`).join("") : sinDatosAnaquel(6);
+}
+
+// 2) Clientes con más quiebres (Agotado, luego Poco).
+function renderTablaClientesQuiebres(visitas) {
+  const g = {};
+  visitas.forEach(v => {
+    const c = g[v.clienteCodigo] = g[v.clienteCodigo] || { cod: v.clienteCodigo, nombre: v.clienteNombre, ciudad: v.ciudad, visitas: 0, total: 0, AGOTADO: 0, POCO: 0, motivos: {} };
+    let revisoAlgo = false;
+    Object.values(v.items || {}).forEach(it => {
+      if (!it.status) return;
+      revisoAlgo = true; c.total++;
+      if (it.status !== "HAY") c[it.status]++;
+      if (it.motivo) c.motivos[it.motivo] = (c.motivos[it.motivo] || 0) + 1;
+    });
+    if (revisoAlgo) c.visitas++;
+  });
+  const filas = Object.values(g).filter(c => c.AGOTADO + c.POCO > 0)
+    .sort((a, b) => b.AGOTADO - a.AGOTADO || b.POCO - a.POCO).slice(0, 10);
+  document.getElementById("tabla-anaquel-clientes").innerHTML = filas.length ? filas.map((c, i) => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL} text-gray-400 font-bold">${i + 1}</td>
+      <td class="${TD_ANAQUEL}"><span class="font-medium text-gray-900">${escHtml(c.nombre || c.cod)}</span><span class="block text-[10px] text-gray-500">${escHtml(c.cod)}${c.ciudad ? ` · ${escHtml(c.ciudad)}` : ""}</span></td>
+      <td class="${TD_ANAQUEL} text-right">${c.visitas}</td>
+      <td class="${TD_ANAQUEL} text-right text-rose-600 font-bold">${c.AGOTADO}</td>
+      <td class="${TD_ANAQUEL} text-right text-amber-700">${c.POCO}</td>
+      <td class="${TD_ANAQUEL} text-right">${chipDisponible(pctDisponible({ HAY: c.total - c.AGOTADO - c.POCO, POCO: c.POCO, total: c.total }))}</td>
+      <td class="${TD_ANAQUEL} text-gray-600">${escHtml(motivoPrincipal(c.motivos))}</td>
+    </tr>`).join("") : sinDatosAnaquel(7);
+}
+
+// 3) Quiebres repetidos: el mismo SKU Agotado en el mismo cliente en 2 o más
+//    revisiones seguidas (se cuentan las visitas en que ese SKU se revisó).
+function calcularQuiebresRepetidos(visitas) {
+  const historial = {}; // cliente|sku -> [{ fecha, status, motivo }]
+  visitas.forEach(v => Object.entries(v.items || {}).forEach(([sku, it]) => {
+    if (!it.status) return;
+    const k = `${v.clienteCodigo}|${sku}`;
+    (historial[k] = historial[k] || { v, sku, it, revisiones: [] }).revisiones.push({ fecha: v.fecha, status: it.status, motivo: it.motivo || "", it, v });
+  }));
+  const casos = [];
+  Object.values(historial).forEach(h => {
+    const r = h.revisiones.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    let mejor = null, inicio = -1;
+    r.forEach((x, i) => {
+      if (x.status === "AGOTADO") { if (inicio < 0) inicio = i; }
+      else inicio = -1;
+      const largo = inicio < 0 ? 0 : i - inicio + 1;
+      if (largo >= 2 && (!mejor || largo >= mejor.veces)) mejor = { veces: largo, desde: r[inicio].fecha, hasta: x.fecha, motivo: x.motivo };
+    });
+    if (!mejor) return;
+    const ultima = r[r.length - 1];
+    casos.push({
+      ...mejor, cliente: ultima.v.clienteNombre || ultima.v.clienteCodigo, cod: ultima.v.clienteCodigo,
+      producto: ultima.it.producto, marca: ultima.it.marca, sku: h.sku,
+      sigue: ultima.status === "AGOTADO" && mejor.hasta === ultima.fecha, ultimaFecha: ultima.fecha,
+    });
+  });
+  return casos.sort((a, b) => b.sigue - a.sigue || b.veces - a.veces || b.hasta.localeCompare(a.hasta));
+}
+
+function renderTablaQuiebresRepetidos(visitas) {
+  const casos = calcularQuiebresRepetidos(visitas);
+  document.getElementById("anaquel-repetidos-total").textContent = casos.length
+    ? (n => `${n} ${n === 1 ? "sigue agotado" : "siguen agotados"} · ${casos.length} en total`)(casos.filter(c => c.sigue).length) : "";
+  document.getElementById("tabla-anaquel-repetidos").innerHTML = casos.length ? casos.slice(0, 50).map(c => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL}"><span class="font-medium text-gray-900">${escHtml(c.cliente)}</span><span class="block text-[10px] text-gray-500">${escHtml(c.cod)}</span></td>
+      <td class="${TD_ANAQUEL}"><span class="block text-[10px] font-bold text-blue-600">${escHtml(c.marca || "")} · Cód. ${escHtml(c.sku)}</span><span class="text-gray-900">${escHtml(nombreLegible(c.producto || ""))}</span></td>
+      <td class="${TD_ANAQUEL} text-right font-black text-rose-600">${c.veces}</td>
+      <td class="${TD_ANAQUEL} whitespace-nowrap text-gray-600">${c.desde} → ${c.hasta}</td>
+      <td class="${TD_ANAQUEL} text-gray-600">${escHtml(c.motivo || "—")}</td>
+      <td class="${TD_ANAQUEL}">${c.sigue
+        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Sigue agotado</span>'
+        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Repuesto ${escHtml(c.ultimaFecha)}</span>`}</td>
+    </tr>`).join("") : `<tr><td colspan="6" class="px-3 py-6 text-center text-xs text-gray-400">No hay productos agotados en dos o más visitas seguidas al mismo cliente.</td></tr>`;
+}
+
+// 4) Ejecución visual: % de visitas con exhibidor / precio visible, por marca
+//    (sobre las visitas en que se revisó al menos un SKU de esa marca).
+let chartAnaquelEjecucion = null;
+function renderEjecucionVisual(visitas) {
+  const g = {};
+  visitas.forEach(v => {
+    const marcasVisita = new Set(Object.values(v.items || {}).filter(it => it.status).map(it => it.marca || "SIN MARCA"));
+    marcasVisita.forEach(m => {
+      const f = (v.marcas || {})[m] || {};
+      g[m] = g[m] || { visitas: 0, exhibidor: 0, precio: 0 };
+      g[m].visitas++;
+      if (f.exhibidor) g[m].exhibidor++;
+      if (f.precioVisible) g[m].precio++;
+    });
+  });
+  const marcas = Object.keys(g).sort((a, b) => a.localeCompare(b, "es"));
+  const pct = (n, d) => d ? Math.round(n / d * 100) : 0;
+  document.getElementById("tabla-anaquel-ejecucion").innerHTML = marcas.length ? marcas.map(m => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL} font-bold text-slate-800">${escHtml(m)}</td>
+      <td class="${TD_ANAQUEL} text-right">${g[m].visitas}</td>
+      <td class="${TD_ANAQUEL} text-right">${chipDisponible(pct(g[m].exhibidor, g[m].visitas))}</td>
+      <td class="${TD_ANAQUEL} text-right">${chipDisponible(pct(g[m].precio, g[m].visitas))}</td>
+    </tr>`).join("") : sinDatosAnaquel(4);
+  if (typeof Chart === "undefined") return;
+  if (chartAnaquelEjecucion) chartAnaquelEjecucion.destroy();
+  chartAnaquelEjecucion = new Chart(document.getElementById("chart-anaquel-ejecucion"), {
+    type: "bar",
+    data: {
+      labels: marcas.length ? marcas : ["Sin datos"],
+      datasets: [
+        { label: "% Exhibidor presente", data: marcas.map(m => pct(g[m].exhibidor, g[m].visitas)), backgroundColor: "#2b59e0", borderRadius: 6 },
+        { label: "% Precio visible", data: marcas.map(m => pct(g[m].precio, g[m].visitas)), backgroundColor: "#17994e", borderRadius: 6 },
+      ],
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100, ticks: { callback: v => v + "%" } } } },
   });
 }
 
