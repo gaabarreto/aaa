@@ -1241,6 +1241,9 @@ const STORAGE_ANAQUEL = "datacheck_sura_anaquel_v1";
 const STORAGE_ANAQUEL_COLA = "datacheck_sura_anaquel_queue_v1";
 const MOTIVOS_ANAQUEL = ["Sin pedido", "Falta reposición", "Exhibidor vacío"];
 const ESTADOS_SKU = { HAY: "Hay", POCO: "Poco", AGOTADO: "Agotado" };
+// Regla de "Poco": menos de este porcentaje de un bulto, en unidades completas
+// (bulto de 12 → Poco con 1 a 3 unidades). Se marca sola pero el asesor puede cambiarla.
+const PORCENTAJE_POCO_BULTO = 0.3;
 const DIAS_CONSERVAR_SINCRONIZADAS = 45; // las visitas ya en la nube se borran del teléfono pasado este tiempo
 const claveFotoAnaquel = (visitKey) => `datacheck_foto_${visitKey}`;
 
@@ -1331,6 +1334,12 @@ const AnaquelModule = {
   hayBusqueda() { return !!document.getElementById("an-buscar").value.trim(); },
   onBuscar() { this.renderNavegacion(); },
 
+  // Unidades desde las que ya es "Hay" (0 = el producto no tiene bulto conocido: sin regla).
+  umbralPoco(p) {
+    const bulto = Number(p.unidadesPorBulto) || 0;
+    return bulto > 1 ? Math.ceil(bulto * PORCENTAJE_POCO_BULTO) : 0;
+  },
+
   lineaDe(p) { return (p.sublinea || "SIN LÍNEA").toString().trim(); },
   progreso(lista) {
     const items = this.visitaActual.items;
@@ -1365,6 +1374,20 @@ const AnaquelModule = {
     document.getElementById("an-segmento").scrollIntoView({ behavior: "smooth", block: "start" });
   },
 
+  // La X del buscador: quita solo la búsqueda y deja al asesor en el nivel donde estaba.
+  limpiarBusqueda() {
+    document.getElementById("an-buscar").value = "";
+    this.renderNavegacion();
+  },
+
+  // Quita búsqueda y marca/sublínea elegidas: vuelve a la lista completa.
+  quitarFiltros() {
+    document.getElementById("an-buscar").value = "";
+    this.marcaActiva = null;
+    this.sublineaActiva = null;
+    this.renderNavegacion();
+  },
+
   subirNivel() {
     if (this.sublineaActiva) this.sublineaActiva = null;
     else this.marcaActiva = null;
@@ -1379,6 +1402,7 @@ const AnaquelModule = {
     pintarSeg("an-vista-marca", this.vista === "MARCA");
     pintarSeg("an-vista-sublinea", this.vista === "SUBLINEA");
     document.getElementById("an-segmento").classList.toggle("hidden", busca);
+    document.getElementById("an-buscar-limpiar").classList.toggle("hidden", !busca);
 
     this.renderMigas();
     this.renderFlagsMarca();
@@ -1406,7 +1430,10 @@ const AnaquelModule = {
         <p class="text-[11px] text-gray-500 truncate">${escHtml(arriba)}</p>
         <h3 class="font-medium text-gray-900 leading-tight truncate">${escHtml(titulo)}</h3>
       </div>
-      <span class="flex items-center gap-1.5 flex-shrink-0 text-xs font-medium ${est.clase}">${est.completo ? '<i class="fa-solid fa-circle-check"></i>' : ""}${est.texto}</span>`;
+      <span class="flex flex-col items-end gap-1 flex-shrink-0">
+        <span class="flex items-center gap-1.5 text-xs font-medium ${est.clase}">${est.completo ? '<i class="fa-solid fa-circle-check"></i>' : ""}${est.texto}</span>
+        <button type="button" onclick="AnaquelModule.quitarFiltros()" class="text-[11px] font-medium text-gray-500 hover:text-blue-600 flex items-center gap-1"><i class="fa-solid fa-filter-circle-xmark"></i>Quitar filtro</button>
+      </span>`;
   },
 
   // Filas al estilo de Price check (marcas o sublíneas), con su avance.
@@ -1523,6 +1550,8 @@ const AnaquelModule = {
     const conMotivo = it.status === "POCO" || it.status === "AGOTADO";
     const agotado = it.status === "AGOTADO";
     const detalle = [nombreLegible(p.size), p.codigo ? `Cód. ${p.codigo}` : ""].filter(Boolean).join(" · ");
+    const umbral = this.umbralPoco(p);
+    const auto = it.statusAuto && it.status === "POCO";
     return `
       <div class="tarjeta-sku bg-white rounded-2xl shadow-sm p-4 space-y-3 transition" data-clave="${escHtml(this.claveSku(p))}">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1534,6 +1563,8 @@ const AnaquelModule = {
             ${Object.entries(ESTADOS_SKU).map(([st, txt]) => `<button type="button" onclick="AnaquelModule.setStatus(${i}, '${st}')" class="py-2 rounded-lg text-xs font-bold border transition ${estiloEstado(st)}">${txt}</button>`).join("")}
           </div>
         </div>
+        ${auto ? `
+        <p class="flex items-start gap-1.5 text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2.5 py-1.5"><i class="fa-solid fa-wand-magic-sparkles mt-0.5"></i><span>Marcado «Poco» automáticamente: hay menos del 30% de un bulto (menos de ${umbral} de ${p.unidadesPorBulto} uds). Puedes cambiarlo.</span></p>` : ""}
         ${conMotivo ? `
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-[10px] font-bold text-gray-400 uppercase mr-1">Motivo:</span>
@@ -1548,6 +1579,7 @@ const AnaquelModule = {
               <button type="button" onclick="AnaquelModule.chgUnidades(${i}, 1)" ${agotado ? "disabled" : ""} class="px-3 py-1.5 text-sm font-black text-gray-700 hover:bg-gray-100">+</button>
             </div>
           </div>
+          ${umbral ? `<span class="text-[11px] text-gray-400">Bulto ${p.unidadesPorBulto} uds · Poco: menos de ${umbral}</span>` : ""}
         </div>
       </div>`;
   },
@@ -1578,6 +1610,7 @@ const AnaquelModule = {
   setStatus(i, st) {
     const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
     it.status = it.status === st ? "" : st; // tocar de nuevo el mismo estado lo desmarca
+    delete it.statusAuto; // lo eligió el asesor: manda sobre la regla del bulto
     if (it.status === "AGOTADO") it.unidades = 0;
     if (it.status === "HAY" || !it.status) it.motivo = "";
     this.limpiarItemSiVacio(p);
@@ -1594,13 +1627,25 @@ const AnaquelModule = {
     this.repintarTarjeta(i);
   },
 
-  // Contar unidades sin haber marcado estado lo deja en "Hay".
+  // Al contar unidades se propone el estado: "Poco" si hay menos del 30% de un bulto,
+  // si no "Hay". Solo cambia estados vacíos, "Hay" o los que puso la propia regla:
+  // "Poco" elegido a mano (p. ej. con su motivo) y "Agotado" se respetan.
   aplicarUnidades(i, valor) {
     const p = this.skusEnPantalla[i], it = this.asegurarItem(p);
     if (it.status === "AGOTADO") return it;
+    const antes = it.status;
     it.unidades = Math.max(0, Math.min(9999, valor));
-    const cambiaEstado = it.unidades > 0 && !it.status;
-    if (cambiaEstado) it.status = "HAY";
+    if (!it.status || it.status === "HAY" || it.statusAuto) {
+      const umbral = this.umbralPoco(p);
+      if (!it.unidades) {
+        if (it.statusAuto) { it.status = ""; it.motivo = ""; delete it.statusAuto; }
+      } else if (umbral && it.unidades < umbral) {
+        it.status = "POCO"; it.statusAuto = true;
+      } else {
+        it.status = "HAY"; it.motivo = ""; delete it.statusAuto;
+      }
+    }
+    const cambiaEstado = it.status !== antes;
     this.limpiarItemSiVacio(p);
     this.persistir();
     if (cambiaEstado) this.renderMigas();
@@ -1617,9 +1662,10 @@ const AnaquelModule = {
   setUnidades(i, input) {
     input.value = input.value.replace(/[^0-9]/g, "").slice(0, 4);
     const r = this.aplicarUnidades(i, parseInt(input.value, 10) || 0);
-    if (r && r.cambiaEstado) { // repinta solo los botones de estado, sin perder el foco del campo
-      const tarjeta = input.closest(".tarjeta-sku");
-      tarjeta.querySelectorAll(".grid button")[0].className = "py-2 rounded-lg text-xs font-bold border transition bg-emerald-600 text-white border-emerald-600 shadow-sm";
+    if (r && r.cambiaEstado) { // repinta la tarjeta y devuelve el foco al campo para seguir escribiendo
+      this.repintarTarjeta(i);
+      const nuevo = document.querySelector(`#an-lista-skus .tarjeta-sku[data-clave="${CSS.escape(this.claveSku(this.skusEnPantalla[i]))}"] .input-unidades-anaquel`);
+      if (nuevo) { nuevo.focus(); const n = nuevo.value.length; nuevo.setSelectionRange(n, n); }
     }
   },
 
@@ -1893,7 +1939,7 @@ function filasExcelChequeos() {
       "Fecha": v.fecha, "Cód. Cliente": v.clienteCodigo, "Cliente": v.clienteNombre, "Ruta Asesor": v.asesorCodigo || "",
       "Canal": v.canal, "Región": v.region, "Estado": v.estadoGeo, "Ciudad": v.ciudad,
       "Categoría": it.categoria || "", "Línea": it.linea || "", "Marca": it.marca, "Código SURA": codigo, "Producto": it.producto,
-      "Disponibilidad": ESTADOS_SKU[it.status] || it.status, "Motivo": it.motivo || "",
+      "Disponibilidad": ESTADOS_SKU[it.status] || it.status, "Poco automático (30% bulto)": it.statusAuto ? "Sí" : "", "Motivo": it.motivo || "",
       "Unidades en anaquel": Number(it.unidades) || 0,
       "Exhibidor presente (marca)": flags.exhibidor ? "Sí" : "No", "Precio visible (marca)": flags.precioVisible ? "Sí" : "No",
       "Foto": v.tieneFoto ? "Sí" : "No", "Estado del chequeo": v.estado === "COMPLETADO" ? "Completado" : "Borrador",

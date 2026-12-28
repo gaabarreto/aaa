@@ -446,7 +446,8 @@
         <!-- Buscador y escáner -->
         <div class="relative">
           <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
-          <input type="text" id="an-buscar" oninput="AnaquelModule.onBuscar()" autocomplete="off" placeholder="Buscar producto o código..." class="w-full pl-10 pr-14 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
+          <input type="text" id="an-buscar" oninput="AnaquelModule.onBuscar()" autocomplete="off" placeholder="Buscar producto o código..." class="w-full pl-10 pr-24 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
+          <button type="button" id="an-buscar-limpiar" onclick="AnaquelModule.limpiarBusqueda()" class="hidden absolute right-12 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full text-gray-400 hover:bg-gray-50 hover:text-gray-700" title="Quitar búsqueda"><i class="fa-solid fa-xmark"></i></button>
           <button type="button" onclick="abrirEscaner()" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition" title="Escanear código de barras"><i class="fa-solid fa-barcode"></i></button>
         </div>
 
