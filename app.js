@@ -549,6 +549,7 @@ function goToScreen(screenId, opciones = {}) {
 
   if (screenId === 5) {
     document.getElementById("panel-cobertura-asesor").classList.toggle("hidden", sesionTipo !== 'ADMIN');
+    document.getElementById("panel-cobertura-chequeo").classList.toggle("hidden", sesionTipo !== 'ADMIN');
     actualizarVisualizadorAnalytics();
     renderAnaliticaAnaquel();
     // Admin y BI ven los datos combinados de todos los asesores (nube en vivo).
@@ -1837,14 +1838,20 @@ function chequeosParaAnalytics() {
   return [...porClave.values()];
 }
 
-function chequeosFiltrados() {
+// rango (opcional): { ini, fin } en lugar de las fechas de los filtros (período anterior).
+function chequeosFiltrados(rango) {
   const val = (id) => document.getElementById(id).value;
   const reg = val("filter-region"), est = val("filter-estado"), ciu = val("filter-ciudad"), can = val("filter-canal");
-  const ini = val("filter-fecha-inicio"), fin = val("filter-fecha-fin"), cat = val("filter-categoria");
+  const ini = rango ? rango.ini : val("filter-fecha-inicio"), fin = rango ? rango.fin : val("filter-fecha-fin");
+  const cat = val("filter-categoria"), sub = val("filter-sublinea"), marca = val("filter-marca"), asesor = val("filter-asesor");
+  const filtraItems = cat || sub || marca;
   return chequeosParaAnalytics().filter(v =>
     (!reg || v.region === reg) && (!est || v.estadoGeo === est) && (!ciu || v.ciudad === ciu) && (!can || v.canal === can)
-    && (!ini || v.fecha >= ini) && (!fin || v.fecha <= fin)
-  ).map(v => cat ? { ...v, items: Object.fromEntries(Object.entries(v.items || {}).filter(([, it]) => normTxt(it.categoria) === normTxt(cat))) } : v);
+    && (!ini || v.fecha >= ini) && (!fin || v.fecha <= fin) && (!asesor || v.asesorCodigo === asesor)
+  ).map(v => filtraItems ? {
+    ...v, items: Object.fromEntries(Object.entries(v.items || {}).filter(([, it]) =>
+      (!cat || normTxt(it.categoria) === normTxt(cat)) && (!sub || normTxt(it.linea) === normTxt(sub)) && (!marca || normTxt(it.marca) === normTxt(marca)))),
+  } : v);
 }
 
 function renderAnaliticaAnaquel() {
@@ -1863,6 +1870,7 @@ function renderAnaliticaAnaquel() {
     if (it.motivo) porMotivo[it.motivo] = (porMotivo[it.motivo] || 0) + 1;
   }));
   document.getElementById("kpi-osa").textContent = total ? `${Math.round(disponibles / total * 100)}%` : "0%";
+  pintarDeltasAnaquel(kpisAnaquel(visitas));
   document.getElementById("kpi-oos").textContent = agotados;
   document.getElementById("kpi-prom-unidades").textContent = total ? (sumaUnidades / total).toFixed(1) : "0.0";
   document.getElementById("kpi-visitas").textContent = visitas.filter(v => Object.values(v.items || {}).some(it => it.status)).length;
@@ -1871,6 +1879,8 @@ function renderAnaliticaAnaquel() {
   renderTablaClientesQuiebres(visitas);
   renderTablaQuiebresRepetidos(visitas);
   renderEjecucionVisual(visitas);
+  renderCoberturaChequeo(visitas);
+  renderFotosChequeo(visitas);
 
   if (typeof Chart === "undefined") return;
   const marcas = Object.keys(porMarca).sort((a, b) => a.localeCompare(b, "es"));
@@ -2079,14 +2089,23 @@ function filasExcelChequeos() {
    para encadenar Región -> Estado -> Ciudad, y ambos campos se incluyen en
    el filtro final.
    --------------------------------------------------------------------- */
-function poblarFiltrosVisualizador() {
-  const regSelect = document.getElementById("filter-region");
-  regSelect.innerHTML = '<option value="">Todas</option>';
-  [...new Set(registrosPreciosDB.map(r => r.region))].filter(Boolean).sort().forEach(r => regSelect.innerHTML += `<option value="${r}">${r}</option>`);
+// Ubicaciones de precios y de chequeos juntas, para que los filtros sirvan en ambas pestañas.
+function ubicacionesAnalytics() {
+  return [...registrosPreciosDB.map(r => ({ region: r.region, estado: r.estado, ciudad: r.ciudad })),
+    ...chequeosParaAnalytics().map(v => ({ region: v.region, estado: v.estadoGeo, ciudad: v.ciudad }))];
+}
+// Productos de la maestra y del Catálogo SURA (cuya "Línea" hace de sublínea en el chequeo).
+const productosParaFiltros = () => [...MAESTRO_PRODUCTOS, ...MAESTRO_CATALOGO_SURA];
+const unicosOrdenados = (lista) => [...new Map(lista.filter(Boolean).map(x => [normTxt(x), x.toString().trim()])).values()].sort((a, b) => a.localeCompare(b, "es"));
+const opcionesSelect = (lista, todos) => `<option value="">${todos}</option>` + lista.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join("");
 
-  const catSelect = document.getElementById("filter-categoria");
-  catSelect.innerHTML = '<option value="">Todas</option>';
-  [...new Set(MAESTRO_PRODUCTOS.map(p => p.categoria))].filter(Boolean).sort().forEach(c => catSelect.innerHTML += `<option value="${c}">${c}</option>`);
+function poblarFiltrosVisualizador() {
+  document.getElementById("filter-region").innerHTML = opcionesSelect(unicosOrdenados(ubicacionesAnalytics().map(u => u.region)), "Todas");
+  document.getElementById("filter-categoria").innerHTML = opcionesSelect(unicosOrdenados(productosParaFiltros().map(p => p.categoria)), "Todas");
+  document.getElementById("filter-marca").innerHTML = opcionesSelect(unicosOrdenados([...productosParaFiltros().map(p => (p.marca || "").toUpperCase()), ...registrosPreciosDB.map(r => (r.marca || "").toUpperCase())]), "Todas");
+  const rutas = unicosOrdenados([...MAESTRO_VENDEDORES.map(v => v.cod), ...registrosPreciosDB.map(r => r.rutaAsesor), ...chequeosParaAnalytics().map(v => v.asesorCodigo)]);
+  const nombres = new Map(MAESTRO_VENDEDORES.map(v => [v.cod, v.nombre]));
+  document.getElementById("filter-asesor").innerHTML = `<option value="">Todos</option>` + rutas.map(r => `<option value="${escHtml(r)}">${escHtml(r)}${nombres.get(r) ? ` · ${escHtml(nombres.get(r))}` : ""}</option>`).join("");
 
   document.getElementById("filter-canal").innerHTML = `<option value="">Todos</option><option value="Cuentas Clave">Cuentas Claves</option><option value="Clientes Especiales">Clientes Especiales</option><option value="Tradicional">Canal Tradicional</option>`;
 
@@ -2096,7 +2115,7 @@ function poblarFiltrosVisualizador() {
 
 function onFilterRegionChange() {
   const regVal = document.getElementById("filter-region").value;
-  const base = regVal ? registrosPreciosDB.filter(r => r.region === regVal) : registrosPreciosDB;
+  const base = regVal ? ubicacionesAnalytics().filter(r => r.region === regVal) : ubicacionesAnalytics();
   const estSelect = document.getElementById("filter-estado");
   const prevEstado = estSelect.value;
   estSelect.innerHTML = '<option value="">Todos</option>' +
@@ -2108,7 +2127,7 @@ function onFilterRegionChange() {
 function onFilterEstadoChange() {
   const regVal = document.getElementById("filter-region").value;
   const estVal = document.getElementById("filter-estado").value;
-  let base = registrosPreciosDB;
+  let base = ubicacionesAnalytics();
   if (regVal) base = base.filter(r => r.region === regVal);
   if (estVal) base = base.filter(r => r.estado === estVal);
   const ciuSelect = document.getElementById("filter-ciudad");
@@ -2123,10 +2142,8 @@ function onFilterCategoriaChange() {
   const catVal = document.getElementById("filter-categoria").value;
   const subSelect = document.getElementById("filter-sublinea");
   subSelect.innerHTML = '<option value="">Todas</option>';
-  const sublineas = catVal
-    ? [...new Set(MAESTRO_PRODUCTOS.filter(p => normTxt(p.categoria) === normTxt(catVal)).map(p => p.sublinea))]
-    : [...new Set(MAESTRO_PRODUCTOS.map(p => p.sublinea))];
-  sublineas.filter(Boolean).sort().forEach(s => subSelect.innerHTML += `<option value="${s}">${s}</option>`);
+  const prods = productosParaFiltros().filter(p => !catVal || normTxt(p.categoria) === normTxt(catVal));
+  subSelect.innerHTML = opcionesSelect(unicosOrdenados(prods.map(p => p.sublinea)), "Todas");
   onFilterSublineaChange();
 }
 
@@ -2149,11 +2166,12 @@ function onFilterSublineaChange() {
 }
 
 function limpiarFiltrosVisualizador() {
-  ["region", "estado", "ciudad", "canal", "categoria", "sublinea", "size", "fecha-inicio", "fecha-fin"].forEach(f => document.getElementById("filter-" + f).value = "");
+  ["region", "estado", "ciudad", "canal", "categoria", "sublinea", "size", "marca", "asesor", "fecha-inicio", "fecha-fin"].forEach(f => document.getElementById("filter-" + f).value = "");
   poblarFiltrosVisualizador();
 }
 
-function obtenerDataFiltrada() {
+// rango (opcional): { ini, fin } en lugar de las fechas de los filtros (período anterior).
+function obtenerDataFiltrada(rango) {
   const reg = document.getElementById("filter-region").value;
   const est = document.getElementById("filter-estado").value;
   const ciu = document.getElementById("filter-ciudad").value;
@@ -2161,9 +2179,13 @@ function obtenerDataFiltrada() {
   const cat = document.getElementById("filter-categoria").value;
   const sub = document.getElementById("filter-sublinea").value;
   const size = document.getElementById("filter-size").value;
-  const fInicio = document.getElementById("filter-fecha-inicio").value;
-  const fFin = document.getElementById("filter-fecha-fin").value;
+  const fInicio = rango ? rango.ini : document.getElementById("filter-fecha-inicio").value;
+  const fFin = rango ? rango.fin : document.getElementById("filter-fecha-fin").value;
+  const marca = document.getElementById("filter-marca").value;
+  const asesor = document.getElementById("filter-asesor").value;
   return registrosPreciosDB.filter(r => {
+    if (marca && normTxt(r.marca) !== normTxt(marca)) return false;
+    if (asesor && r.rutaAsesor !== asesor) return false;
     if (reg && r.region !== reg) return false;
     if (est && r.estado !== est) return false;
     if (ciu && r.ciudad !== ciu) return false;
@@ -2226,6 +2248,10 @@ function actualizarVisualizadorAnalytics() {
     renderGraficoSuraVsComp(dataFiltrada);
     renderGraficoSuraVsCompSize(dataFiltrada);
   }
+  pintarDeltasPrecios(kpisPrecios(dataFiltrada));
+  renderIndicePrecioSublinea(dataFiltrada);
+  renderEvolucionProducto(dataFiltrada);
+  renderPreciosRaros(dataFiltrada);
   renderMapaCalor(dataFiltrada); // tabla HTML, no depende de Chart.js
   renderTablaDispersionPrecios(dataFiltrada); // tabla HTML, no depende de Chart.js
   if (sesionTipo === 'ADMIN') renderTablaCoberturaAsesor(dataFiltrada); // solo Administrador
@@ -2538,6 +2564,276 @@ function renderTablaCoberturaAsesor(data) {
   });
   totalCeldas += `<td class="py-2.5 px-3 text-center bg-slate-900">${granTotal}</td>`;
   document.getElementById("cobertura-total-row").innerHTML = totalCeldas;
+}
+
+/* ===================== 6b. ANALYTICS: PERÍODOS, FILTROS Y DETALLES ===================== */
+const fechaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fechaCorta = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "";
+const valorFiltro = (id) => (document.getElementById(id) || { value: "" }).value;
+
+// Botones de período rápido (activan la comparación con el período anterior).
+function setRangoRapido(tipo) {
+  const hoy = new Date();
+  let ini = "", fin = "";
+  if (tipo === "7" || tipo === "30") { const d = new Date(hoy); d.setDate(d.getDate() - Number(tipo) + 1); ini = fechaISO(d); fin = fechaISO(hoy); }
+  else if (tipo === "MES") { ini = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); fin = fechaISO(hoy); }
+  else if (tipo === "MES_ANT") { ini = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)); fin = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth(), 0)); }
+  document.getElementById("filter-fecha-inicio").value = ini;
+  document.getElementById("filter-fecha-fin").value = fin;
+  aplicarFiltrosDashboard();
+}
+
+// Período anterior de la misma duración, justo antes del elegido (necesita "Desde").
+function periodoAnterior() {
+  const ini = valorFiltro("filter-fecha-inicio");
+  if (!ini) return null;
+  const fin = valorFiltro("filter-fecha-fin") || fechaISO(new Date());
+  const d = (s) => new Date(`${s}T12:00:00`);
+  const dias = Math.round((d(fin) - d(ini)) / 86400000) + 1;
+  if (dias < 1) return null;
+  const finAnt = d(ini); finAnt.setDate(finAnt.getDate() - 1);
+  const iniAnt = new Date(finAnt); iniAnt.setDate(iniAnt.getDate() - dias + 1);
+  return { ini: fechaISO(iniAnt), fin: fechaISO(finAnt), dias };
+}
+
+function pintarTextoComparacion() {
+  const per = periodoAnterior();
+  document.getElementById("texto-periodo-comparacion").innerHTML = per
+    ? `<i class="fa-solid fa-arrow-right-arrow-left text-blue-600 mr-1"></i>Comparando con el período anterior: <b>${fechaCorta(per.ini)}–${fechaCorta(per.fin)}</b> (${per.dias} día${per.dias === 1 ? "" : "s"})`
+    : `Elige un período (o «Desde») para comparar cada indicador con el período anterior.`;
+}
+
+// Variación de un KPI. modo: "pct" (variación %), "pts" (puntos), "num" (diferencia).
+// bueno: "sube" | "baja" | null (neutro, p. ej. precios).
+function pintarDelta(id, actual, anterior, { modo = "pct", bueno = null, dec = 1 } = {}) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!periodoAnterior()) { el.innerHTML = ""; return; }
+  if (actual == null || anterior == null || (modo === "pct" && !anterior)) { el.innerHTML = `<span class="text-gray-400">— sin datos del período anterior</span>`; return; }
+  const d = modo === "pct" ? (actual - anterior) / anterior * 100 : actual - anterior;
+  const plano = Math.abs(d) < 0.05;
+  const flecha = plano ? "=" : d > 0 ? "▲" : "▼";
+  const color = plano || !bueno ? "text-slate-500" : ((d > 0) === (bueno === "sube") ? "text-emerald-600" : "text-rose-600");
+  const valor = `${d > 0 ? "+" : ""}${d.toFixed(modo === "num" ? dec : 1)}${modo === "pct" ? "%" : modo === "pts" ? " pts" : ""}`;
+  el.innerHTML = `<span class="${color} font-bold">${flecha} ${plano ? "Igual" : valor}</span> <span class="text-gray-400">vs anterior</span>`;
+}
+
+function kpisPrecios(data) {
+  if (!data.length) return { min: null, max: null, avg: null, count: 0, sura: null, comp: null, diff: null };
+  const p = data.map(r => r.precio);
+  const prom = (l) => l.length ? l.reduce((a, r) => a + r.precio, 0) / l.length : null;
+  const sura = prom(data.filter(r => r.tipo === "SURA")), comp = prom(data.filter(r => r.tipo === "COMPETENCIA"));
+  return { min: Math.min(...p), max: Math.max(...p), avg: p.reduce((a, b) => a + b, 0) / p.length, count: data.length, sura, comp, diff: sura != null && comp ? (sura - comp) / comp * 100 : null };
+}
+
+function pintarDeltasPrecios(actual) {
+  pintarTextoComparacion();
+  const per = periodoAnterior();
+  const ant = per ? kpisPrecios(obtenerDataFiltrada(per).filter(r => r.precio > 0 && !esRegistroInventario(r))) : {};
+  pintarDelta("kpi-min-precio-delta", actual.min, ant.min);
+  pintarDelta("kpi-max-precio-delta", actual.max, ant.max);
+  pintarDelta("kpi-avg-precio-delta", actual.avg, ant.avg);
+  pintarDelta("kpi-count-precios-delta", actual.count, ant.count || null, { bueno: "sube" });
+  pintarDelta("kpi-diff-delta", actual.diff, ant.diff, { modo: "pts" });
+}
+
+function kpisAnaquel(visitas) {
+  let total = 0, disponibles = 0, agotados = 0, unidades = 0;
+  visitas.forEach(v => Object.values(v.items || {}).forEach(it => {
+    if (!it.status) return;
+    total++; if (it.status !== "AGOTADO") disponibles++; else agotados++;
+    unidades += Number(it.unidades) || 0;
+  }));
+  return {
+    total, osa: total ? disponibles / total * 100 : null, oos: agotados, prom: total ? unidades / total : null,
+    visitas: visitas.filter(v => Object.values(v.items || {}).some(it => it.status)).length,
+  };
+}
+
+function pintarDeltasAnaquel(actual) {
+  pintarTextoComparacion();
+  const per = periodoAnterior();
+  const ant = per ? kpisAnaquel(chequeosFiltrados(per)) : {};
+  const hay = ant.total > 0;
+  pintarDelta("kpi-osa-delta", actual.osa, hay ? ant.osa : null, { modo: "pts", bueno: "sube" });
+  pintarDelta("kpi-oos-delta", actual.oos, hay ? ant.oos : null, { modo: "num", bueno: "baja", dec: 0 });
+  pintarDelta("kpi-prom-unidades-delta", actual.prom, hay ? ant.prom : null, { modo: "num", bueno: "sube" });
+  pintarDelta("kpi-visitas-delta", actual.visitas, hay ? ant.visitas : null, { bueno: "sube" });
+}
+
+/* ---------- 6) Cobertura del chequeo por asesor (solo Administrador) ---------- */
+function renderCoberturaChequeo(visitas) {
+  if (sesionTipo !== "ADMIN") return;
+  const conDatos = visitas.filter(v => Object.values(v.items || {}).some(it => it.status));
+  const meses = [...new Set(conDatos.map(v => (v.fecha || "").slice(0, 7)))].filter(Boolean).sort();
+  const etiquetaMes = (m) => { const [a, mm] = m.split("-"); return `${NOMBRES_MES[parseInt(mm, 10) - 1]} ${a}`; };
+  const porAsesor = new Map();
+  conDatos.forEach(v => {
+    const ruta = v.asesorCodigo || "(Sin asignar)", mes = v.fecha.slice(0, 7);
+    if (!porAsesor.has(ruta)) porAsesor.set(ruta, new Map());
+    porAsesor.get(ruta).set(mes, (porAsesor.get(ruta).get(mes) || 0) + 1);
+  });
+  const filtroAsesor = valorFiltro("filter-asesor");
+  const nombres = new Map(MAESTRO_VENDEDORES.map(v => [v.cod, v.nombre]));
+  const rutas = [...new Set([...MAESTRO_VENDEDORES.map(v => v.cod).filter(Boolean), ...porAsesor.keys()])]
+    .filter(r => !filtroAsesor || r === filtroAsesor).sort();
+  document.getElementById("cobertura-chequeo-header").innerHTML = `<th class="py-2.5 px-3 text-left">Ruta Asesor</th>` +
+    meses.map(m => `<th class="py-2.5 px-3 text-center">${etiquetaMes(m)}</th>`).join("") + `<th class="py-2.5 px-3 text-center bg-slate-200 text-slate-800">Total</th>`;
+  document.getElementById("cobertura-chequeo-body").innerHTML = rutas.length ? rutas.map(ruta => {
+    const pm = porAsesor.get(ruta); let tot = 0;
+    const celdas = meses.map(m => { const n = pm && pm.get(m); if (n) tot += n; return `<td class="py-2 px-3 text-center">${n || "-"}</td>`; }).join("");
+    return `<tr class="hover:bg-blue-50/50${pm ? "" : " text-gray-400 italic"}"><td class="py-2 px-3 font-bold text-gray-800">${escHtml(ruta)}${nombres.get(ruta) ? `<span class="block text-[10px] font-normal text-gray-500">${escHtml(nombres.get(ruta))}</span>` : ""}</td>${celdas}<td class="py-2 px-3 text-center bg-slate-50 font-black">${tot}</td></tr>`;
+  }).join("") : `<tr><td colspan="${meses.length + 2}" class="py-6 text-center text-gray-400 italic">Sin asesores para este filtro.</td></tr>`;
+  let gran = 0;
+  document.getElementById("cobertura-chequeo-total").innerHTML = `<td class="py-2.5 px-3">Total</td>` + meses.map(m => {
+    const n = rutas.reduce((a, r) => a + ((porAsesor.get(r) && porAsesor.get(r).get(m)) || 0), 0); gran += n;
+    return `<td class="py-2.5 px-3 text-center">${n}</td>`;
+  }).join("") + `<td class="py-2.5 px-3 text-center bg-slate-900">${gran}</td>`;
+}
+
+/* ---------- 7) Fotos del anaquel ---------- */
+const MAX_FOTOS_LISTA = 30;
+let fotosChequeoEnPantalla = [];
+function renderFotosChequeo(visitas) {
+  const conFoto = visitas.filter(v => v.tieneFoto).sort((a, b) => b.fecha.localeCompare(a.fecha) || (a.clienteNombre || "").localeCompare(b.clienteNombre || "", "es"));
+  fotosChequeoEnPantalla = conFoto.slice(0, MAX_FOTOS_LISTA);
+  document.getElementById("fotos-chequeo-total").textContent = conFoto.length
+    ? `${conFoto.length} visita${conFoto.length === 1 ? "" : "s"} con foto${conFoto.length > MAX_FOTOS_LISTA ? ` · mostrando las ${MAX_FOTOS_LISTA} más recientes` : ""}` : "";
+  document.getElementById("lista-fotos-chequeo").innerHTML = fotosChequeoEnPantalla.length ? fotosChequeoEnPantalla.map((v, i) => {
+    const r = kpisAnaquel([v]);
+    return `<div class="flex items-center justify-between gap-3 border border-gray-100 rounded-xl px-3 py-2.5 hover:bg-gray-50">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-image"></i></div>
+        <div class="min-w-0"><p class="text-xs font-bold text-gray-900 truncate">${escHtml(v.clienteNombre || v.clienteCodigo)}</p>
+        <p class="text-[11px] text-gray-500">${escHtml(v.fecha)} · ${escHtml(v.asesorCodigo || "—")} · ${r.total} SKU · ${r.oos} agotado${r.oos === 1 ? "" : "s"}</p></div>
+      </div>
+      <button type="button" onclick="verFotoChequeo(${i})" class="flex-shrink-0 text-blue-600 hover:bg-blue-50 font-bold px-3 py-1.5 rounded-lg text-xs border border-blue-200 transition">Ver foto</button>
+    </div>`;
+  }).join("") : `<p class="text-center text-xs text-gray-400 py-6">Ninguna visita filtrada tiene foto del anaquel.</p>`;
+}
+
+async function verFotoChequeo(i) {
+  const v = fotosChequeoEnPantalla[i];
+  if (!v) return;
+  let foto = await idbGet(claveFotoAnaquel(v.visitKey)).catch(() => null);
+  if (!foto && dbNube) {
+    try {
+      const doc = await dbNube.collection("chequeosAnaquel").doc(v.visitKey).collection("foto").doc("principal").get();
+      foto = doc.exists ? doc.data().fotoDataUrl : null;
+    } catch (e) { console.warn("[DataCheck] No se pudo leer la foto:", e); }
+  }
+  if (foto) mostrarImagenAmpliada(foto);
+  else mostrarAlerta(dbNube ? "La foto de esta visita todavía no llegó a la nube (el asesor debe sincronizar)." : "No hay conexión con la nube para descargar la foto.", "info");
+}
+
+/* ---------- 8) Índice de precio SURA vs Competencia por sublínea ---------- */
+// Compara presentaciones del mismo Size Unificado: índice = SURA / Competencia × 100.
+// Usa la mediana (precio típico) para que un error de captura no mueva el índice.
+const mediana = (l) => { const o = [...l].sort((a, b) => a - b), n = o.length; return n % 2 ? o[(n - 1) / 2] : (o[n / 2 - 1] + o[n / 2]) / 2; };
+function renderIndicePrecioSublinea(data) {
+  const prom = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+  const g = {};
+  data.forEach(r => {
+    if (r.tipo !== "SURA" && r.tipo !== "COMPETENCIA") return;
+    const k = `${r.categoria}|${r.sublinea}`;
+    g[k] = g[k] || { cat: r.categoria, sub: r.sublinea, sizes: {}, SURA: [], COMPETENCIA: [] };
+    g[k][r.tipo].push(r.precio);
+    const s = normTxt(r.size) || "—";
+    g[k].sizes[s] = g[k].sizes[s] || { SURA: [], COMPETENCIA: [] };
+    g[k].sizes[s][r.tipo].push(r.precio);
+  });
+  const filas = Object.values(g).map(x => {
+    const ratios = Object.values(x.sizes).filter(s => s.SURA.length && s.COMPETENCIA.length).map(s => mediana(s.SURA) / mediana(s.COMPETENCIA));
+    if (!ratios.length) return null;
+    return { ...x, indice: prom(ratios) * 100, nSizes: ratios.length, pSura: mediana(x.SURA), pComp: mediana(x.COMPETENCIA) };
+  }).filter(Boolean).sort((a, b) => b.indice - a.indice);
+  const chip = (i) => {
+    const t = i > 105 ? ["bg-rose-100 text-rose-700", "más caro"] : i < 95 ? ["bg-emerald-100 text-emerald-800", "más barato"] : ["bg-slate-100 text-slate-700", "en línea"];
+    return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-black ${t[0]}">${Math.round(i)}<span class="font-medium">${t[1]}</span></span>`;
+  };
+  document.getElementById("tabla-indice-precio").innerHTML = filas.length ? filas.map(f => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL}"><span class="block text-[10px] font-bold text-gray-400">${escHtml(f.cat || "")}</span><span class="font-medium text-gray-900">${escHtml(nombreLegible(f.sub || ""))}</span></td>
+      <td class="${TD_ANAQUEL} text-right">${chip(f.indice)}</td>
+      <td class="${TD_ANAQUEL}"><div class="h-2 bg-gray-100 rounded-full relative w-32"><div class="absolute inset-y-0 left-1/2 w-px bg-slate-400"></div><div class="absolute inset-y-0 rounded-full ${f.indice > 100 ? "bg-rose-400 left-1/2" : "bg-emerald-500 right-1/2"}" style="width:${Math.min(50, Math.abs(f.indice - 100) / 50 * 50)}%"></div></div></td>
+      <td class="${TD_ANAQUEL} text-right font-bold text-blue-700">$${f.pSura.toFixed(2)}</td>
+      <td class="${TD_ANAQUEL} text-right">$${f.pComp.toFixed(2)}</td>
+      <td class="${TD_ANAQUEL} text-right text-gray-500">${f.nSizes}</td>
+    </tr>`).join("") : `<tr><td colspan="6" class="px-3 py-6 text-center text-xs text-gray-400">No hay sublíneas con precios SURA y de competencia del mismo Size Unificado para estos filtros.</td></tr>`;
+}
+
+/* ---------- 9) Evolución del precio por producto (semanal) ---------- */
+let chartEvolucionProducto = null;
+const lunesDe = (iso) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return fechaISO(d); };
+function renderEvolucionProducto(data) {
+  const sel = document.getElementById("filter-evolucion-producto");
+  const conteo = {};
+  data.forEach(r => { conteo[r.producto] = conteo[r.producto] || { n: 0, tipo: r.tipo }; conteo[r.producto].n++; });
+  const productos = Object.keys(conteo).sort((a, b) => (conteo[a].tipo !== "SURA") - (conteo[b].tipo !== "SURA") || a.localeCompare(b, "es"));
+  const previo = sel.value;
+  sel.innerHTML = productos.length ? productos.map(p => `<option value="${escHtml(p)}">${conteo[p].tipo === "SURA" ? "SURA · " : ""}${escHtml(nombreLegible(p))} (${conteo[p].n})</option>`).join("") : `<option value="">Sin precios para estos filtros</option>`;
+  const masTomado = productos.filter(p => conteo[p].tipo === "SURA").sort((a, b) => conteo[b].n - conteo[a].n)[0] || productos[0] || "";
+  sel.value = productos.includes(previo) ? previo : masTomado;
+  const prod = sel.value;
+  const resumen = document.getElementById("evolucion-producto-resumen");
+  if (chartEvolucionProducto) { chartEvolucionProducto.destroy(); chartEvolucionProducto = null; }
+  if (!prod) { resumen.textContent = ""; return; }
+  const ref = data.find(r => r.producto === prod);
+  const otroTipo = ref.tipo === "SURA" ? "COMPETENCIA" : "SURA";
+  const semanas = {};
+  data.forEach(r => {
+    const esProd = r.producto === prod;
+    const esRef = !esProd && r.tipo === otroTipo && normTxt(r.sublinea) === normTxt(ref.sublinea) && normTxt(r.categoria) === normTxt(ref.categoria);
+    if (!esProd && !esRef) return;
+    const w = lunesDe(r.fecha);
+    semanas[w] = semanas[w] || { p: [], c: [] };
+    (esProd ? semanas[w].p : semanas[w].c).push(r.precio);
+  });
+  const ws = Object.keys(semanas).sort();
+  const prom = (l) => l.length ? +(l.reduce((a, b) => a + b, 0) / l.length).toFixed(2) : null;
+  const serieP = ws.map(w => prom(semanas[w].p)), serieC = ws.map(w => prom(semanas[w].c));
+  const conDato = serieP.filter(x => x != null);
+  if (conDato.length >= 2) {
+    const v = (conDato[conDato.length - 1] - conDato[0]) / conDato[0] * 100;
+    resumen.innerHTML = `Primera semana $${conDato[0].toFixed(2)} → última $${conDato[conDato.length - 1].toFixed(2)}: <b class="${Math.abs(v) < 0.05 ? "text-slate-600" : v > 0 ? "text-rose-600" : "text-emerald-600"}">${v > 0 ? "+" : ""}${v.toFixed(1)}%</b>`;
+  } else resumen.textContent = conDato.length ? "Solo hay una semana con precio de este producto." : "";
+  if (typeof Chart === "undefined") return;
+  chartEvolucionProducto = new Chart(document.getElementById("chart-evolucion-producto"), {
+    type: "line",
+    data: {
+      labels: ws.map(w => `Sem. ${fechaCorta(w)}`),
+      datasets: [
+        { label: nombreLegible(prod), data: serieP, borderColor: "#2b59e0", backgroundColor: "rgba(43,89,224,0.1)", tension: 0.3, spanGaps: true, fill: true },
+        { label: `Promedio ${otroTipo === "SURA" ? "SURA" : "competencia"} en ${nombreLegible(ref.sublinea || "")}`, data: serieC, borderColor: "#9e9ca6", borderDash: [5, 4], tension: 0.3, spanGaps: true },
+      ],
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { tooltip: { mode: "index", intersect: false } }, scales: { y: { ticks: { callback: v => "$" + Number(v).toFixed(2) } } } },
+  });
+}
+
+/* ---------- 10) Precios raros (posibles errores de captura) ---------- */
+const DESVIO_PRECIO_RARO = 0.5; // ±50% de la mediana del producto
+const MIN_REGISTROS_PRECIO_RARO = 4;
+function renderPreciosRaros(data) {
+  const porProd = {};
+  data.forEach(r => (porProd[r.producto] = porProd[r.producto] || []).push(r));
+  const raros = [];
+  Object.values(porProd).forEach(lista => {
+    if (lista.length < MIN_REGISTROS_PRECIO_RARO) return;
+    const m = mediana(lista.map(r => r.precio));
+    lista.forEach(r => { const d = (r.precio - m) / m; if (Math.abs(d) >= DESVIO_PRECIO_RARO) raros.push({ r, m, d }); });
+  });
+  raros.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  document.getElementById("precios-raros-total").textContent = raros.length ? `${raros.length} precio${raros.length === 1 ? "" : "s"} para revisar` : "";
+  document.getElementById("tabla-precios-raros").innerHTML = raros.length ? raros.slice(0, 50).map(({ r, m, d }) => `
+    <tr class="hover:bg-gray-50">
+      <td class="${TD_ANAQUEL} whitespace-nowrap text-gray-600">${escHtml(r.fecha)}</td>
+      <td class="${TD_ANAQUEL}"><span class="font-medium text-gray-900">${escHtml(r.nombreCliente || r.codCliente || "")}</span><span class="block text-[10px] text-gray-500">${escHtml(r.codCliente || "")} · ${escHtml(r.rutaAsesor || "—")}</span></td>
+      <td class="${TD_ANAQUEL}"><span class="block text-[10px] font-bold ${r.tipo === "SURA" ? "text-blue-600" : "text-gray-500"}">${escHtml(r.marca || "")} · ${escHtml(nombreLegible(r.sublinea || ""))}</span><span class="text-gray-900">${escHtml(nombreLegible(r.producto))}</span></td>
+      <td class="${TD_ANAQUEL} text-right font-black">$${r.precio.toFixed(2)}</td>
+      <td class="${TD_ANAQUEL} text-right text-gray-600">$${m.toFixed(2)}</td>
+      <td class="${TD_ANAQUEL} text-right"><span class="px-2 py-0.5 rounded-full text-[11px] font-black ${d > 0 ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}">${d > 0 ? "+" : ""}${Math.round(d * 100)}%</span></td>
+    </tr>`).join("") : `<tr><td colspan="6" class="px-3 py-6 text-center text-xs text-gray-400">No hay precios que se alejen ${DESVIO_PRECIO_RARO * 100}% o más de la mediana de su producto (se revisan productos con ${MIN_REGISTROS_PRECIO_RARO} o más precios).</td></tr>`;
 }
 
 /* ===================== 7. EXPORTACIÓN Y ADMINISTRACIÓN ===================== */

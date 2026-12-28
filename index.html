@@ -517,7 +517,7 @@
       <!-- FILTROS -->
       <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-4">
         <div class="flex items-center justify-between border-b border-gray-100 pb-3"><h3 class="text-sm font-bold text-gray-800 flex items-center space-x-2"><i class="fa-solid fa-filter text-blue-600"></i><span>Filtros Globales de Consulta</span></h3><button onclick="limpiarFiltrosVisualizador()" class="text-xs text-blue-600 font-semibold"><i class="fa-solid fa-rotate-left"></i> Limpiar Filtros</button></div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-3">
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Región</label><select id="filter-region" onchange="onFilterRegionChange()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todas</option></select></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Estado</label><select id="filter-estado" onchange="onFilterEstadoChange()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todos</option></select></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Ciudad</label><select id="filter-ciudad" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todas</option></select></div>
@@ -525,8 +525,15 @@
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Categoría</label><select id="filter-categoria" onchange="onFilterCategoriaChange()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todas</option></select></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Sublínea</label><select id="filter-sublinea" onchange="onFilterSublineaChange()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todas</option></select></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Size Unificado</label><select id="filter-size" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todos</option></select></div>
+          <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Marca</label><select id="filter-marca" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todas</option></select></div>
+          <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Asesor</label><select id="filter-asesor" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"><option value="">Todos</option></select></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Desde</label><input type="date" id="filter-fecha-inicio" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"></div>
           <div><label class="block text-[10px] font-bold text-gray-500 uppercase">Hasta</label><input type="date" id="filter-fecha-fin" onchange="aplicarFiltrosDashboard()" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <span class="text-[10px] font-bold text-gray-500 uppercase mr-1">Período rápido</span>
+          <button type="button" onclick="setRangoRapido('7')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-200 bg-gray-50 text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition">Últimos 7 días</button><button type="button" onclick="setRangoRapido('30')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-200 bg-gray-50 text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition">Últimos 30 días</button><button type="button" onclick="setRangoRapido('MES')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-200 bg-gray-50 text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition">Este mes</button><button type="button" onclick="setRangoRapido('MES_ANT')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-200 bg-gray-50 text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition">Mes pasado</button><button type="button" onclick="setRangoRapido('TODO')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-200 bg-gray-50 text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition">Todo</button>
+          <span id="texto-periodo-comparacion" class="w-full lg:w-auto lg:ml-auto text-[11px] text-gray-500"></span>
         </div>
       </div>
 
@@ -539,10 +546,10 @@
       <div id="analytics-anaquel" class="space-y-6 hidden">
         <p class="text-[11px] text-gray-500 -mt-2">Aplican los filtros de región, estado, ciudad, canal, categoría y fechas. «Disponibilidad (OSA)» cuenta como disponibles los SKU en «Hay» o «Poco».</p>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">% Disponibilidad (OSA)</p><h3 id="kpi-osa" class="text-2xl font-black text-emerald-600 mt-1">0%</h3></div>
-          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-rose-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Quiebres (Agotado)</p><h3 id="kpi-oos" class="text-2xl font-black text-rose-600 mt-1">0</h3></div>
-          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600"><p class="text-[10px] font-bold text-gray-400 uppercase">Prom. Unidades / SKU</p><h3 id="kpi-prom-unidades" class="text-2xl font-black text-blue-700 mt-1">0.0</h3></div>
-          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-amber-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Visitas Registradas</p><h3 id="kpi-visitas" class="text-2xl font-black text-slate-900 mt-1">0</h3></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">% Disponibilidad (OSA)</p><h3 id="kpi-osa" class="text-2xl font-black text-emerald-600 mt-1">0%</h3><p id="kpi-osa-delta" class="text-[11px] mt-1"></p></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-rose-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Quiebres (Agotado)</p><h3 id="kpi-oos" class="text-2xl font-black text-rose-600 mt-1">0</h3><p id="kpi-oos-delta" class="text-[11px] mt-1"></p></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600"><p class="text-[10px] font-bold text-gray-400 uppercase">Prom. Unidades / SKU</p><h3 id="kpi-prom-unidades" class="text-2xl font-black text-blue-700 mt-1">0.0</h3><p id="kpi-prom-unidades-delta" class="text-[11px] mt-1"></p></div>
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-amber-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Visitas Registradas</p><h3 id="kpi-visitas" class="text-2xl font-black text-slate-900 mt-1">0</h3><p id="kpi-visitas-delta" class="text-[11px] mt-1"></p></div>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
@@ -616,17 +623,47 @@
           </div>
           </div>
         </div>
+
+        <!-- 6) Cobertura del chequeo por asesor (solo Administrador) -->
+        <div id="panel-cobertura-chequeo" class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3 hidden">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+            <div>
+              <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-user-check text-blue-600"></i><span>Cobertura del Chequeo por Asesor</span></h4>
+              <p class="text-[11px] text-gray-500 mt-0.5">Visitas de chequeo de anaquel por asesor y mes. En gris, asesores sin chequeos en el período.</p>
+            </div>
+            <span class="text-[10px] font-bold bg-blue-100 text-blue-700 px-2.5 py-1 rounded-full whitespace-nowrap">Solo Administrador</span>
+          </div>
+          <div class="overflow-x-auto custom-scrollbar">
+            <table class="w-full text-xs border-collapse">
+              <thead><tr id="cobertura-chequeo-header" class="bg-slate-100 border-b border-gray-200 text-[11px] font-black uppercase tracking-wider text-slate-600"></tr></thead>
+              <tbody id="cobertura-chequeo-body" class="divide-y divide-gray-100"></tbody>
+              <tfoot><tr id="cobertura-chequeo-total" class="bg-slate-800 text-white font-black text-xs"></tr></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- 7) Fotos del anaquel -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+            <div>
+              <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-camera text-blue-600"></i><span>Fotos del Anaquel</span></h4>
+              <p class="text-[11px] text-gray-500 mt-0.5">Evidencia de cada visita. La foto se descarga al tocar «Ver foto».</p>
+            </div>
+            <span id="fotos-chequeo-total" class="text-[11px] font-bold text-gray-500 whitespace-nowrap"></span>
+          </div>
+          <div id="lista-fotos-chequeo" class="grid grid-cols-1 lg:grid-cols-2 gap-2 max-h-96 overflow-auto custom-scrollbar"></div>
+        </div>
       </div>
 
       <!-- PRECIOS -->
       <div id="analytics-precios" class="space-y-6">
       <!-- KPIS -->
       <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Mínimo</p><h3 id="kpi-min-precio" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">$0.00</h3></div>
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-rose-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Máximo</p><h3 id="kpi-max-precio" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">$0.00</h3></div>
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Promedio</p><h3 id="kpi-avg-precio" class="text-xl sm:text-2xl font-black text-blue-700 mt-1">$0.00</h3></div>
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-amber-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precios Tomados</p><h3 id="kpi-count-precios" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">0</h3></div>
-        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600 col-span-2 lg:col-span-1"><p class="text-[10px] font-bold text-gray-400 uppercase">Prom. SURA vs Comp.</p><div class="flex items-baseline space-x-2 mt-1"><span id="kpi-sura-avg" class="text-lg font-black text-blue-700">$0.00</span><span class="text-xs text-gray-400">vs</span><span id="kpi-comp-avg" class="text-lg font-black text-slate-700">$0.00</span></div><p id="kpi-diff-pct" class="text-[11px] font-bold text-gray-500">Diferencial: 0.0%</p></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-emerald-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Mínimo</p><h3 id="kpi-min-precio" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">$0.00</h3><p id="kpi-min-precio-delta" class="text-[11px] mt-1"></p></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-rose-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Máximo</p><h3 id="kpi-max-precio" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">$0.00</h3><p id="kpi-max-precio-delta" class="text-[11px] mt-1"></p></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600"><p class="text-[10px] font-bold text-gray-400 uppercase">Precio Promedio</p><h3 id="kpi-avg-precio" class="text-xl sm:text-2xl font-black text-blue-700 mt-1">$0.00</h3><p id="kpi-avg-precio-delta" class="text-[11px] mt-1"></p></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-amber-500"><p class="text-[10px] font-bold text-gray-400 uppercase">Precios Tomados</p><h3 id="kpi-count-precios" class="text-xl sm:text-2xl font-black text-gray-900 mt-1">0</h3><p id="kpi-count-precios-delta" class="text-[11px] mt-1"></p></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-blue-600 col-span-2 lg:col-span-1"><p class="text-[10px] font-bold text-gray-400 uppercase">Prom. SURA vs Comp.</p><div class="flex items-baseline space-x-2 mt-1"><span id="kpi-sura-avg" class="text-lg font-black text-blue-700">$0.00</span><span class="text-xs text-gray-400">vs</span><span id="kpi-comp-avg" class="text-lg font-black text-slate-700">$0.00</span></div><p id="kpi-diff-pct" class="text-[11px] font-bold text-gray-500">Diferencial: 0.0%</p><p id="kpi-diff-delta" class="text-[11px] mt-0.5"></p></div>
       </div>
 
       <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-4">
@@ -642,6 +679,50 @@
       <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-4"><div class="flex items-center justify-between border-b border-gray-100 pb-3"><div><h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-ruler-combined text-blue-600"></i><span>Comparativa SURA vs Competencia (Size Unificado)</span></h4><p class="text-[11px] text-gray-500">Precio promedio por presentación/tamaño</p></div></div><div class="relative h-72 w-full"><canvas id="chart-sura-vs-competencia-size"></canvas></div></div>
 
       <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-4"><div class="flex items-center justify-between border-b border-gray-100 pb-3"><div><h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-fire text-amber-500"></i><span>Mapa de Calor de Precios Promedios (Región vs Categoría)</span></h4></div></div><div class="overflow-x-auto custom-scrollbar"><table class="w-full text-center text-xs border-collapse"><thead><tr id="heatmap-header-row" class="bg-gray-100 font-bold text-gray-700"><th class="py-2.5 px-3 text-left bg-gray-100 font-bold">Región</th></tr></thead><tbody id="heatmap-body-rows" class="divide-y divide-gray-100"></tbody></table></div></div>
+
+      <!-- 8) Índice de precio SURA vs Competencia por sublínea -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+        <div>
+          <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-scale-balanced text-blue-600"></i><span>Índice de Precio SURA vs Competencia por Sublínea</span></h4>
+          <p class="text-[11px] text-gray-500 mt-0.5">Competencia = 100. Se comparan presentaciones del mismo Size Unificado, con el precio típico (mediana), para que un error de captura no mueva el índice: <b>92</b> = SURA 8% más barato, <b>110</b> = 10% más caro. <span class="text-emerald-700 font-bold">&lt; 95 más barato</span> · <span class="text-slate-600 font-bold">95–105 en línea</span> · <span class="text-rose-600 font-bold">&gt; 105 más caro</span></p>
+        </div>
+        <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Sublínea</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Índice</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left"></th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Precio típico SURA</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Precio típico Comp.</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Sizes comparados</th></tr></thead>
+              <tbody id="tabla-indice-precio" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+      </div>
+
+      <!-- 9) Evolución del precio por producto -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div>
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-chart-line text-blue-600"></i><span>Evolución del Precio por Producto</span></h4>
+            <p class="text-[11px] text-gray-500 mt-0.5">Precio promedio semanal del producto elegido frente al promedio del otro grupo (SURA o competencia) en su sublínea.</p>
+          </div>
+          <select id="filter-evolucion-producto" onchange="renderEvolucionProducto(obtenerDataFiltrada().filter(r => r.precio > 0 && !esRegistroInventario(r)))" class="w-full lg:w-96 border border-gray-300 rounded-lg p-1.5 text-xs bg-white"></select>
+        </div>
+        <p id="evolucion-producto-resumen" class="text-xs text-gray-600"></p>
+        <div class="relative h-72 w-full"><canvas id="chart-evolucion-producto"></canvas></div>
+      </div>
+
+      <!-- 10) Precios raros -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+          <div>
+            <h4 class="font-extrabold text-gray-900 text-sm flex items-center space-x-2"><i class="fa-solid fa-triangle-exclamation text-amber-500"></i><span>Precios Raros (posibles errores de captura)</span></h4>
+            <p class="text-[11px] text-gray-500 mt-0.5">Precios que se alejan 50% o más de la mediana de su producto. Revísalos con el asesor antes de usarlos en decisiones.</p>
+          </div>
+          <span id="precios-raros-total" class="text-[11px] font-bold text-amber-700 whitespace-nowrap"></span>
+        </div>
+        <div class="overflow-auto custom-scrollbar max-h-96 border border-gray-100 rounded-lg">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-50 sticky top-0"><tr><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Fecha</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Cliente · Asesor</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-left">Producto</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Precio</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Mediana</th><th class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Desvío</th></tr></thead>
+              <tbody id="tabla-precios-raros" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+      </div>
 
       <!-- TABLA DINÁMICA: Dispersión y Control de Precios (por Producto, filtrable por Tipo) -->
       <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200 space-y-4">
