@@ -13,6 +13,9 @@
 
 /* ============================== 1. ESTADO GLOBAL ============================== */
 let rolActual = null; // ASESOR/DESARROLLADOR: submodo elegido dentro de la pantalla 0 (legado)
+// Modo de trabajo de la visita, elegido en la pantalla 0: "PRECIOS" (Price Check) o
+// "ANAQUEL" (Chequeo de Anaquel). Define a dónde lleva el botón de la pantalla de cliente.
+let modoTrabajo = localStorage.getItem('modoTrabajo') || null;
 let sesionTipo = null; // ADMIN/ASESOR/ANALYTICS: tipo de sesión del login (para el logo/logout)
 let MAESTRO_PRODUCTOS = [];
 let MAESTRO_VENDEDORES = [];
@@ -416,7 +419,7 @@ function intentarLogin() {
     actualizarInfoAsesorDOM();
     sesionTipo = 'ASESOR';
     input.value = "";
-    irADestinoTrasLogin(1);
+    irADestinoTrasLogin(0);
     return;
   }
 
@@ -428,7 +431,7 @@ function intentarLogin() {
     actualizarInfoAsesorDOM();
     sesionTipo = 'ASESOR';
     input.value = "";
-    irADestinoTrasLogin(1);
+    irADestinoTrasLogin(0);
     return;
   }
 
@@ -438,6 +441,8 @@ function intentarLogin() {
 
 function cerrarSesion() {
   localStorage.removeItem('sesionActiva');
+  localStorage.removeItem('modoTrabajo');
+  modoTrabajo = null;
   // Limpia también el asesor guardado en este dispositivo: si no se hiciera,
   // entrar luego como Administrador y usar la tarjeta "Modo Asesor" (en vez
   // de loguearse con un código) reutilizaría en silencio al ÚLTIMO asesor
@@ -454,7 +459,7 @@ function cerrarSesion() {
 // Asesor/Analytics vuelve a su propia pantalla (no cierra sesión).
 function irAInicioSesion() {
   if (sesionTipo === 'ADMIN') goToScreen(0);
-  else if (sesionTipo === 'ASESOR') goToScreen(1);
+  else if (sesionTipo === 'ASESOR') goToScreen(0);
   else if (sesionTipo === 'ANALYTICS') goToScreen(5);
   else goToScreen('login');
 }
@@ -470,7 +475,7 @@ let destinoTrasLogin = null; // pantalla pedida por link antes de iniciar sesió
 
 function pantallaDeInicio() {
   if (sesionTipo === 'ADMIN') return 0;
-  if (sesionTipo === 'ASESOR') return 1;
+  if (sesionTipo === 'ASESOR') return 0;
   if (sesionTipo === 'ANALYTICS') return 5;
   return "login";
 }
@@ -480,13 +485,14 @@ function puedeVerPantalla(screenId) {
   if (!sesionTipo) return false;
   const capturaPermitida = sesionTipo === 'ASESOR' || sesionTipo === 'ADMIN';
   switch (screenId) {
-    case 0: case 6: return sesionTipo === 'ADMIN';
+    case 0: return capturaPermitida;
+    case 6: return sesionTipo === 'ADMIN';
     case 5: return sesionTipo === 'ADMIN' || sesionTipo === 'ANALYTICS';
-    case 1: return capturaPermitida;
+    case 1: return capturaPermitida && !!modoTrabajo;
     // Pantallas de captura: además requieren haber elegido cliente/sublínea.
-    case 2: return capturaPermitida && !!clienteActual.cod;
+    case 2: return capturaPermitida && !!clienteActual.cod && modoTrabajo === "PRECIOS";
     case 4: return capturaPermitida && !!clienteActual.cod && !!categoriaSeleccionada && !!sublineaSeleccionada;
-    case 7: return capturaPermitida && !!clienteActual.cod && !!AnaquelModule.visitaActual;
+    case 7: return capturaPermitida && !!clienteActual.cod && !!AnaquelModule.visitaActual && modoTrabajo === "ANAQUEL";
     default: return false;
   }
 }
@@ -514,7 +520,7 @@ function navegarDesdeHash() {
   goToScreen(inicio, { reemplazar: true });
   // Pantallas de captura sin cliente elegido (ej. atrás/adelante tras cambiar de cliente) no son
   // un acceso indebido: solo se vuelve al inicio sin aviso.
-  const rolNoPermitido = [0, 5, 6].includes(pedida) || (sesionTipo === 'ANALYTICS' && [1, 2, 4, 7].includes(pedida));
+  const rolNoPermitido = [5, 6].includes(pedida) || (sesionTipo === 'ANALYTICS' && [0, 1, 2, 4, 7].includes(pedida));
   if (rolNoPermitido) mostrarAlerta("No tienes acceso a esa sección. Te llevamos a tu pantalla de inicio.", "advertencia", "Acceso no permitido");
 }
 
@@ -552,7 +558,9 @@ function goToScreen(screenId, opciones = {}) {
     desuscribirseChequeosEnVivo();
   }
 
-  if (screenId === 2) AnaquelModule.pintarAccesoDesdePriceCheck(); // al volver del chequeo, su estado al día
+  pintarBarraModo(screenId);
+  if (screenId === 0) pintarSeleccionDeModo();
+  if (screenId === 1) pintarPantallaCliente();
 
   if (screenId === 6) {
     poblarSelectorImagenProductos();
@@ -564,12 +572,41 @@ function goToScreen(screenId, opciones = {}) {
 
 function seleccionarModo(modo) {
   rolActual = modo;
-  if (modo === 'ASESOR') {
+  if (modo === 'PRECIOS' || modo === 'ANAQUEL') {
+    modoTrabajo = modo;
+    guardarLocal('modoTrabajo', modo);
+    pintarPantallaCliente();
     if (!asesorInfo.codigo) abrirModalAsesor();
     goToScreen(1);
   } else {
     goToScreen(6);
   }
+}
+
+// La pantalla de cliente muestra un solo botón, el del modo elegido.
+function pintarPantallaCliente() {
+  const anaquel = modoTrabajo === "ANAQUEL";
+  document.getElementById("btn-continuar-cliente-texto").textContent = anaquel ? "Iniciar Chequeo de Anaquel" : "Iniciar Price Check";
+  document.getElementById("btn-continuar-cliente-icono").className = `fa-solid ${anaquel ? "fa-boxes-stacked" : "fa-tags"} text-xs`;
+}
+
+// Franja bajo el encabezado que dice en qué modo está el asesor.
+function pintarBarraModo(screenId) {
+  const barra = document.getElementById("barra-modo");
+  const mostrar = !!modoTrabajo && [1, 2, 4, 7].includes(screenId);
+  barra.classList.toggle("hidden", !mostrar);
+  if (!mostrar) return;
+  const anaquel = modoTrabajo === "ANAQUEL";
+  barra.className = `${anaquel ? "bg-emerald-600" : "bg-blue-600"} text-white`;
+  document.getElementById("barra-modo-icono").className = `fa-solid ${anaquel ? "fa-boxes-stacked" : "fa-tags"}`;
+  document.getElementById("barra-modo-texto").textContent = anaquel ? "Estás en Chequeo de Anaquel" : "Estás en Price Check";
+}
+
+// Pantalla 0: el asesor solo ve los dos modos de trabajo; Analytics y Administración, solo el Administrador.
+function pintarSeleccionDeModo() {
+  const esAdmin = sesionTipo === 'ADMIN';
+  document.querySelectorAll("#screen-0 .solo-admin").forEach(el => el.classList.toggle("hidden", !esAdmin));
+  document.getElementById("grid-modos").className = `grid grid-cols-1 sm:grid-cols-2 ${esAdmin ? "lg:grid-cols-4" : "max-w-2xl mx-auto"} gap-6`;
 }
 
 function mostrarDropdownClientes() {
@@ -659,9 +696,12 @@ async function iniciarCaptura() {
 
 async function iniciarChequeoAnaquel() {
   if (!(await leerClienteDelFormulario())) return;
-  document.getElementById("pc-buscar").value = "";
-  renderCategoriasMenu(); // deja listo Price check por si el asesor pasa a precios después
   AnaquelModule.abrirParaClienteActual();
+}
+
+function continuarConCliente() {
+  if (modoTrabajo === "ANAQUEL") iniciarChequeoAnaquel();
+  else iniciarCaptura();
 }
 
 // "Cambiar Cliente": vuelve a la pantalla 1 con el buscador y los campos
@@ -788,7 +828,6 @@ const gruposDePrecios = () => categoriasParaToma().map(cat => ({ cat, subs: subl
 function renderCategoriasMenu() {
   document.getElementById("pc-cliente-nombre").textContent = clienteActual.nombre;
   document.getElementById("pc-cliente-info").textContent = `${clienteActual.cod} · ${clienteActual.ciudad || clienteActual.region} · ${clienteActual.canal}`;
-  AnaquelModule.pintarAccesoDesdePriceCheck();
   const container = document.getElementById("container-categorias");
   priceCheckRefs = [];
   let total = 0, hechas = 0;
@@ -1136,7 +1175,7 @@ function pendientesDePrecios() {
 }
 
 async function terminarVisita() {
-  const ok = await mostrarConfirmacion(`${clienteActual.nombre}\nPrecios: ${pendientesDePrecios()} sublíneas pendientes.\nChequeo de Anaquel: ${AnaquelModule.textoEstadoParaCliente()}.`, { titulo: "¿Terminar la visita?", textoConfirmar: "Terminar visita", variante: "info" });
+  const ok = await mostrarConfirmacion(`${clienteActual.nombre}\nPrecios: ${pendientesDePrecios()} sublíneas pendientes.`, { titulo: "¿Terminar la visita?", textoConfirmar: "Terminar visita", variante: "info" });
   if (ok) cambiarCliente();
 }
 
@@ -1247,10 +1286,6 @@ const AnaquelModule = {
     if (cambio) this.saveAll(all);
   },
 
-  visitaDeHoy() {
-    if (!clienteActual.cod) return null;
-    return this.getAll()[`${clienteActual.cod}_${clienteActual.fecha}`] || null;
-  },
   resumen(v) {
     const items = Object.values((v && v.items) || {}).filter(x => x.status);
     return {
@@ -1258,25 +1293,6 @@ const AnaquelModule = {
       agotados: items.filter(x => x.status === "AGOTADO").length,
       unidades: items.reduce((n, x) => n + (Number(x.unidades) || 0), 0),
     };
-  },
-
-  /* ---------- Entrada desde Price check / cliente ---------- */
-  textoEstadoParaCliente() {
-    const v = this.visitaDeHoy();
-    if (!v) return "sin empezar";
-    const r = this.resumen(v);
-    if (v.estado !== "COMPLETADO") return `borrador (${r.skus} SKU revisados)`;
-    return `completado (${r.skus} SKU, ${v.syncStatus === "SINCRONIZADO" ? "sincronizado" : "en cola"})`;
-  },
-
-  pintarAccesoDesdePriceCheck() {
-    const el = document.getElementById("pc-anaquel-estado");
-    if (!el) return;
-    const v = this.visitaDeHoy();
-    if (!v) { el.textContent = "Sin empezar"; el.className = "text-xs font-medium text-amber-500"; return; }
-    const r = this.resumen(v);
-    if (v.estado === "COMPLETADO") { el.textContent = `Completado · ${r.skus} SKU`; el.className = "text-xs font-medium text-emerald-600"; }
-    else { el.textContent = `Borrador · ${r.skus} SKU`; el.className = "text-xs font-medium text-blue-600"; }
   },
 
   abrirParaClienteActual() {

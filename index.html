@@ -57,6 +57,12 @@
         </button>
       </div>
     </div>
+    <div id="barra-modo" class="hidden">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-3 text-xs font-semibold">
+        <span class="flex items-center gap-2 min-w-0"><i id="barra-modo-icono" class="fa-solid fa-tags"></i><span id="barra-modo-texto" class="truncate"></span></span>
+        <button type="button" onclick="goToScreen(0)" class="flex-shrink-0 bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-lg transition flex items-center gap-1.5"><i class="fa-solid fa-arrow-right-arrow-left text-[10px]"></i><span>Cambiar</span></button>
+      </div>
+    </div>
   </header>
 
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
@@ -86,32 +92,32 @@
     <!-- ==================== PANTALLA 0: SELECCIÓN DE MODO (solo Administrador) ==================== -->
     <div id="screen-0" class="max-w-5xl mx-auto space-y-8 py-10 hidden">
       <div class="text-center space-y-2">
-        <h2 class="text-3xl font-black text-gray-900">Selecciona tu Rol</h2>
-        <p class="text-sm text-gray-500">Elige el modo de trabajo para continuar.</p>
+        <h2 class="text-3xl font-black text-gray-900">Selecciona tu modo de trabajo</h2>
+        <p class="text-sm text-gray-500">Elige qué vas a hacer en esta visita.</p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <button onclick="seleccionarModo('ASESOR')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
+      <div id="grid-modos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <button onclick="seleccionarModo('PRECIOS')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
           <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-blue-600 text-3xl group-hover:scale-110 transition duration-300">
-            <i class="fa-solid fa-clipboard-user"></i>
+            <i class="fa-solid fa-tags"></i>
           </div>
           <div>
-            <h3 class="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition">Modo Asesor</h3>
-            <p class="text-xs text-gray-500 mt-2">Captura de precios offline. Rutas, validaciones y subida a BD.</p>
+            <h3 class="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition">Price Check</h3>
+            <p class="text-xs text-gray-500 mt-2">Toma de precios en anaquel, también sin señal. Sublíneas, validaciones y subida a BD.</p>
           </div>
         </button>
 
-        <button onclick="seleccionarModo('ASESOR')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
+        <button onclick="seleccionarModo('ANAQUEL')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
           <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-blue-600 text-3xl group-hover:scale-110 transition duration-300">
             <i class="fa-solid fa-boxes-stacked"></i>
           </div>
           <div>
             <h3 class="text-xl font-bold text-gray-900 group-hover:text-blue-600 transition">Chequeo de Anaquel</h3>
-            <p class="text-xs text-gray-500 mt-2">Disponibilidad, unidades en anaquel y ejecución por marca. Elige el cliente y toca «Chequeo de Anaquel».</p>
+            <p class="text-xs text-gray-500 mt-2">Disponibilidad, unidades en anaquel y ejecución por marca de los productos SURA.</p>
           </div>
         </button>
 
-        <button onclick="goToScreen(5)" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
+        <button onclick="goToScreen(5)" class="solo-admin bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
           <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-emerald-600 text-3xl group-hover:scale-110 transition duration-300">
             <i class="fa-solid fa-chart-pie"></i>
           </div>
@@ -121,7 +127,7 @@
           </div>
         </button>
 
-        <button onclick="seleccionarModo('DESARROLLADOR')" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
+        <button onclick="seleccionarModo('DESARROLLADOR')" class="solo-admin bg-white p-8 rounded-2xl shadow-sm hover:shadow-xl border border-gray-200 hover:border-blue-500 transition group text-left flex flex-col items-center text-center space-y-4">
           <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-blue-600 text-3xl group-hover:scale-110 transition duration-300">
             <i class="fa-solid fa-laptop-code"></i>
           </div>
@@ -305,7 +311,7 @@
         <p class="text-xs text-gray-500 mt-1">Busca y selecciona el cliente en la lista maestra.</p>
       </div>
 
-      <form id="form-cliente" class="space-y-4" onsubmit="event.preventDefault(); iniciarCaptura();">
+      <form id="form-cliente" class="space-y-4" onsubmit="event.preventDefault(); continuarConCliente();">
         <div class="relative">
           <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Buscar Cliente</label>
           <div class="relative">
@@ -350,14 +356,9 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition duration-200 flex items-center justify-center gap-2 text-sm">
-            <i class="fa-solid fa-tags text-xs"></i><span>Precios (Price check)</span>
-          </button>
-          <button type="button" onclick="iniciarChequeoAnaquel()" class="w-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold py-3.5 rounded-xl shadow-sm transition duration-200 flex items-center justify-center gap-2 text-sm">
-            <i class="fa-solid fa-boxes-stacked text-xs"></i><span>Chequeo de Anaquel</span>
-          </button>
-        </div>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition duration-200 flex items-center justify-center gap-2 text-sm mt-4">
+          <i id="btn-continuar-cliente-icono" class="fa-solid fa-tags text-xs"></i><span id="btn-continuar-cliente-texto">Iniciar Price Check</span><i class="fa-solid fa-arrow-right text-xs"></i>
+        </button>
       </form>
     </div>
 
@@ -375,13 +376,6 @@
           </div>
           <span class="flex-shrink-0 text-[11px] font-medium text-blue-500 bg-blue-50 px-2.5 py-1 rounded-full">En visita</span>
         </div>
-        <button type="button" onclick="AnaquelModule.abrirParaClienteActual()" class="w-full bg-white rounded-2xl shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50 transition text-left">
-          <span class="flex items-center gap-3 min-w-0">
-            <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-boxes-stacked"></i></span>
-            <span class="min-w-0"><span class="block font-medium text-gray-900 text-sm">Chequeo de Anaquel</span><span class="block text-xs text-gray-500">Disponibilidad y unidades de productos SURA</span></span>
-          </span>
-          <span class="flex items-center gap-2 flex-shrink-0"><span id="pc-anaquel-estado" class="text-xs font-medium text-amber-500">Sin empezar</span><i class="fa-solid fa-chevron-right text-gray-300 text-xs"></i></span>
-        </button>
         <div class="relative">
           <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
           <input type="text" id="pc-buscar" oninput="renderCategoriasMenu()" autocomplete="off" placeholder="Buscar producto, marca o ID..." class="w-full pl-10 pr-10 py-3 text-sm bg-white rounded-2xl shadow-sm border border-transparent focus:outline-none focus:border-blue-400 placeholder:text-gray-400">
@@ -418,7 +412,7 @@
     <!-- ==================== PANTALLA 7: CHEQUEO DE ANAQUEL ==================== -->
     <div id="screen-7" class="-mx-4 -mt-4 sm:mx-auto sm:mt-0 sm:max-w-4xl pb-6 hidden">
       <div class="bg-white border-b border-gray-100 sm:rounded-2xl sm:border-0 sm:shadow-sm px-3 py-2.5 flex items-center gap-3">
-        <button onclick="goToScreen(2)" class="w-10 h-10 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-900 transition" title="Ir a Precios"><i class="fa-solid fa-arrow-left"></i></button>
+        <button onclick="cambiarCliente()" class="w-10 h-10 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-900 transition" title="Volver a clientes"><i class="fa-solid fa-arrow-left"></i></button>
         <h2 class="text-lg font-medium text-gray-900">Chequeo de Anaquel</h2>
       </div>
       <div class="px-4 sm:px-0 pt-4 space-y-4">
